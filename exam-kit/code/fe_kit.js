@@ -91,6 +91,33 @@
     for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) m = Math.min(m, Math.hypot(L[i][0] - L[j][0], L[i][1] - L[j][1], L[i][2] - L[j][2]));
     return m;
   }
-  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE };
+
+  // ---------------------------------------------------------------- drill R45 helpers
+  // "Nice" time-axis ticks for any span (1 s .. years), UTC; label format follows the step.
+  const STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400,
+                 2 * 86400, 7 * 86400, 14 * 86400, 30 * 86400, 91 * 86400, 182 * 86400, 365 * 86400];
+  function timeTicks(t0, t1, maxTicks = 8, tzOffsetS = 0) {   // seconds since epoch; tzOffsetS e.g. 7*3600 for Bangkok
+    const span = t1 - t0, step = STEPS.find(s => span / s <= maxTicks) ?? STEPS[STEPS.length - 1];
+    const first = Math.ceil((t0 + tzOffsetS) / step) * step - tzOffsetS, out = [];
+    for (let t = first; t <= t1 + 1e-9; t += step) {
+      const d = new Date((t + tzOffsetS) * 1000).toISOString();
+      const lab = step >= 86400 ? d.slice(0, 10) : step >= 60 ? d.slice(11, 16) : d.slice(11, 19);
+      out.push({ t, label: lab });
+    }
+    return { step, ticks: out };
+  }
+  // LRU tile cache with a byte budget (time-series chunks), returns hit/miss stats; prefetch neighbours on miss.
+  class TileCache {
+    constructor(budgetBytes, fetchFn) { this.budget = budgetBytes; this.used = 0; this.map = new Map(); this.fetch = fetchFn; this.hits = 0; this.miss = 0; this.fetched = 0; }
+    _put(k, v) { this.map.set(k, v); this.used += v.byteLength;
+      while (this.used > this.budget) { const [ok, ov] = this.map.entries().next().value; this.map.delete(ok); this.used -= ov.byteLength; } }
+    get(k, prefetch = 0) {
+      if (this.map.has(k)) { const v = this.map.get(k); this.map.delete(k); this.map.set(k, v); this.hits++; return v; }
+      this.miss++; const v = this.fetch(k); this.fetched++; this._put(k, v);
+      for (let d = 1; d <= prefetch; d++) for (const n of [k - d, k + d]) if (!this.map.has(n)) { this._put(n, this.fetch(n)); this.fetched++; }
+      return v;
+    }
+  }
+  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE, timeTicks, TileCache };
   if (typeof module !== 'undefined') module.exports = api; else root.feKit = api;
 })(this);

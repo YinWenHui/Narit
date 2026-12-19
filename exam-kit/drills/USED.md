@@ -125,3 +125,9 @@ R42.3 storage plan 5 (+3) yr: L0 + L1/L2 versions x replicas, baseline 8 TB vs p
 R43.1 gaps-and-islands HV-on runs (ROW_NUMBER difference) + telemetry-gap split (LAG dt > max_gap)
 R43.2 events in OBS mode minus bad-quality intervals: naive EXISTS vs R*Tree (float32!) vs as-of + bounded range x39
 R43.3 exact per-day p95 in SQLite via ROW_NUMBER/COUNT window == numpy
+R44.1 cache stampede: 200 dashboards, naive 200 queries vs single-flight 1 vs stale-while-revalidate 1 background (0.03 s)
+R44.2 SSE fan-out, 1 slow client: bounded per-client deque, drop-oldest + RESYNC marker, 50 fast clients unaffected
+R44.3 SQLite lease job queue (UPDATE..RETURNING / SKIP LOCKED): crash → re-lease, heartbeat, fenced zombie completion
+R45.1 nice time-axis ticks 45 s..2 y, UTC vs Bangkok +7, label format by step, calendar caveat
+R45.2 worker→main at SEP rate: per-event postMessage 549 k ev/s vs batched transferable 6 M ev/s
+R45.3 LRU tile cache with byte budget + neighbour prefetch while panning: hit 39.5 → 69.8 %
