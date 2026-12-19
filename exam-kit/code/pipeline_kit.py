@@ -536,3 +536,34 @@ def verify_chain(records, heads, seed=b'MATCH-L0'):
     for i, (a, b) in enumerate(zip(re, heads)):
         if a != b: return i
     return None if len(re) == len(heads) else min(len(re), len(heads))
+
+
+# ---------------------------------------------------------------- drill R60 helpers
+def vc_demux(frames, idle_vcid=63):
+    """Split interleaved transfer frames by virtual channel; per-VC 8-bit frame counter gap/duplicate check
+    (counters are independent per VC — a global counter check gives false gaps). frames: dicts(vcid, vcfc, data).
+    Returns ({vcid: [frames]}, stats{vcid: dict(n, gaps_frames, dup)}), idle VC dropped."""
+    out, st, last = {}, {}, {}
+    for f in frames:
+        v = f['vcid']
+        if v == idle_vcid: continue
+        s = st.setdefault(v, dict(n=0, gaps_frames=0, dup=0))
+        if v in last:
+            d = (f['vcfc'] - last[v]) % 256
+            if d == 0: s['dup'] += 1; continue
+            s['gaps_frames'] += d - 1
+        last[v] = f['vcfc']; s['n'] += 1; out.setdefault(v, []).append(f)
+    return out, st
+
+STAGING_VALIDATE_SQL = """
+-- data contract on load: rows from staging go to hk (typed, constrained) or to reject with ALL reasons (never silently dropped)
+WITH v AS (
+  SELECT rowid AS rid, *,
+    TRIM(CASE WHEN apid NOT IN (SELECT apid FROM apids) THEN 'unknown_apid ' ELSE '' END ||
+         CASE WHEN t IS NULL OR t < :t_min OR t > :t_max THEN 'time_out_of_range ' ELSE '' END ||
+         CASE WHEN value IS NULL OR value <> value THEN 'null_or_nan ' ELSE '' END ||
+         CASE WHEN value IS NOT NULL AND (value < (SELECT lo FROM apids a WHERE a.apid = s.apid) OR value > (SELECT hi FROM apids a WHERE a.apid = s.apid))
+              THEN 'physically_impossible ' ELSE '' END ||
+         CASE WHEN EXISTS (SELECT 1 FROM hk h WHERE h.apid = s.apid AND h.t = s.t) THEN 'duplicate ' ELSE '' END) AS why
+  FROM staging s)
+SELECT rid, apid, t, value, why FROM v;"""

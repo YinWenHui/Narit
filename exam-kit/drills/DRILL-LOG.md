@@ -716,3 +716,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R59.1: η is S-shaped when the charge cloud is small vs pitch → centroid biased toward strip centres (15.6 µm). With uniform illumination x(η) = CDF(η) → 3.6 µm. Binary = pitch/√12 = 28.9 µm.
 - R59.2: FWHM² = 2.355²(F·w·E + σ_noise² + (cE)²), w = 3.62 eV, Si F ≈ 0.115. Three lines ≤ 1.3 MeV: F free → 0, c → 0 (degenerate, under-predicts 5.5 MeV). Fix F, add the alpha line → c = 4.9e-4, pred 15.8 vs 15.5 keV. First conclusion printed "c·E dominant" without computing it → corrected: noise dominates (14.1 keV) for this example. ‹U› numbers.
 - R59.3: path in dead layer ∝ 1/cos θ → linear in sec θ; slope/dE/dx = 0.49 µm. Correct alpha energies for angle-dependent loss before calibration.
+| 60 | R60.1 | pipeline: VC demux + per-VC counters | harder (cycle 6) | ~3 min | 3 | pipeline_kit.vc_demux (new) |
+| 60 | R60.2 | pipeline: reprocessing throughput plan | harder (cycle 6) | ~2 min | 3 | measured |
+| 60 | R60.3 | pipeline: data contract validation SQL | harder (cycle 6) | ~2 min | 4 | pipeline_kit.STAGING_VALIDATE_SQL (new) |
+
+## Round 60 (19 Dec 22:04 UTC, stream B) pipeline cycle 6 — solver `code/r60.py`
+**R60.1 (10 pts)** Frames of HK (VC0), science (VC1) and idle fill (VC63) are interleaved. Count lost frames correctly.
+- Answer ‹V›: demux by VCID; each VC has its own 8-bit frame counter → check gaps per VC modulo 256 (works across wrap), drop idle VC63, drop duplicates (diff 0). Naive check over the mixed stream: 70 791 "lost" frames (nonsense); per-VC: VC0 300 frames, 0 lost, 3 dups; VC1 2491 frames, 50 lost (= the injected outage), 12 dups. Outage > 256 frames is invisible to an 8-bit counter → use receive time (R50.2).
+**R60.2 (8 pts)** A decoder bug forces reprocessing 1 year of L0. How long, how many workers?
+- Answer ‹V measured on toy packets›: parse + CRC + batched idempotent insert = 442 k packets/s single process → 1 year at ~1 ev/s (+5 % HK) = 33 M packets ≈ 1.2 min; two SEP weeks ×100 → ~6 min; partition by day → 8 workers ≈ 1 min. Bottleneck at this rate is I/O and DB, not CPU → measure first; real packets are larger (scale by bytes).
+**R60.3 (10 pts)** Partner files sometimes contain bad rows. Load only valid rows and keep a record of every rejected row with ALL its problems.
+- Answer ‹V›: staging table → one SQL builds a reason string per row: unknown_apid, time_out_of_range, null_or_nan (value <> value catches NaN), physically_impossible (per-APID lo/hi table), duplicate (exists in hk) → 1 accepted, 6 rejected (one with 2 reasons), 7/7 accounted. Contract table drives rules (no code change for new APIDs).
+- Lesson R60: cycle-6 pipeline = demux correctness, measured reprocessing plans, and explicit data contracts with full accounting.
+
+## Round 61 (stream A, 19 Dec 22:11 UTC) — spacecraft basics, cycle 6 (harder) — solver `code/r61.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 61 | R61.1 | attitude knowledge budget vs track resolution | harder (cycle 6) | ~2 min | 3 | gnc_kit.pointing_budget (new) |
+| 61 | R61.2 | radiator sizing in lunar IR | harder | ~2 min | 4 | gnc_kit.radiator_area/radiator_temp/view_factor_sphere (new) |
+| 61 | R61.3 | orbit-determination error growth | harder | ~2 min (1 expectation fix) | 2 | gnc_kit.along_track_drift (new) |
+
+- R61.1: add biases linearly, RSS the random terms, report 3σ = bias + 3·RSS (0.15°). Thermal misalignment ST→payload dominates. Attitude error ≪ MATCH track resolution (~2° ‹U›) → attitude not the limiting error for pitch angles (R31.3).
+- R61.2: εσA(T⁴ − F·T_moon⁴) = Q + αA(albedo). At 200 km F = 0.80; day-side Moon 390 K → a nadir radiator cannot reject heat at −20 °C (net negative). Zenith-facing: 203 cm² for 4 W. ‹U› ε 0.85, α 0.2.
+- R61.3: along-track error grows linearly, ds ≈ 1.5·n·Δa·t: 5 m → 1.6 km in 3 days (= 1 s timing). I first expected 5–50 km (wrong); the real LLO limit is gravity-field mismodelling ‹U›. For particle data, 1.6 km is negligible.

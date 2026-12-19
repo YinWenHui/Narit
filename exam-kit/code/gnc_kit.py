@@ -279,3 +279,36 @@ def gravity_gradient_torque(r_km, dI_kgm2, theta_deg=45.0, mu=None):
     """Max gravity-gradient torque about one axis: T = 3 mu / (2 r^3) * |Iz - Iy| * sin(2 theta) (SI units)."""
     mu = (MU_M if mu is None else mu) * 1e9; r = r_km * 1e3
     return 1.5 * mu / r ** 3 * dI_kgm2 * np.sin(np.radians(2 * theta_deg))
+
+
+# ---- R61: pointing budget, radiator in lunar IR, along-track error growth ----
+def pointing_budget(items):
+    """items: list of (name, value_deg, kind) kind 'bias' (add linearly) or 'random' (RSS, 1-sigma).
+    Returns dict(bias, random_1s, total_3s = bias + 3*random, worst = sum all*3 for random)."""
+    b = sum(v for _, v, k in items if k == 'bias'); r = np.sqrt(sum(v * v for _, v, k in items if k == 'random'))
+    worst = b + 3 * sum(v for _, v, k in items if k == 'random')
+    return dict(bias=b, random_1s=r, total_3s=b + 3 * r, worst_linear=worst)
+
+
+SIGMA_SB = 5.670e-8
+
+def radiator_temp(Q_W, A_m2, eps=0.85, alpha=0.2, F_moon=0.0, T_moon=390.0, solar=0.0, albedo_flux=0.0):
+    """Equilibrium radiator temperature: eps*sigma*A*T^4 = Q + eps*sigma*A*F_moon*T_moon^4 + alpha*A*(solar+albedo)."""
+    absorbed = eps * SIGMA_SB * A_m2 * F_moon * T_moon ** 4 + alpha * A_m2 * (solar + albedo_flux)
+    return ((Q_W + absorbed) / (eps * SIGMA_SB * A_m2)) ** 0.25
+
+
+def radiator_area(Q_W, T_rad, eps=0.85, alpha=0.2, F_moon=0.0, T_moon=390.0, solar=0.0, albedo_flux=0.0):
+    net = eps * SIGMA_SB * (T_rad ** 4 - F_moon * T_moon ** 4) - alpha * (solar + albedo_flux)
+    return Q_W / net if net > 0 else float('inf')
+
+
+def view_factor_sphere(alt_km, R=R_M):
+    """Flat plate facing nadir to a sphere: F = (R/(R+h))^2. Plate facing zenith: 0."""
+    return (R / (R + alt_km)) ** 2
+
+
+def along_track_drift(da_m, a_km, t_s, mu=MU_M):
+    """Along-track error from semi-major-axis error: ds ≈ -3/2 * n * da * t (grows linearly)."""
+    n = np.sqrt(mu / a_km ** 3)
+    return 1.5 * n * da_m * t_s
