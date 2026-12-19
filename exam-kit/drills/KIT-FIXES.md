@@ -45,3 +45,5 @@
 - R39 (19 Dec 19:50 UTC): pulse_kit unfold_bayes, truncated_mean, separation_power, cfd_time, leading_edge_time. Tested by drills/code/r39.py.
 | 40 | code/pipeline_kit.py, sql_kit.py | ADDED load_defs/decode_versioned (length guard), bench_batches; LINEAGE_DDL/AFFECTED_SQL | r40.py asserts |
 - R41 (19 Dec 20:00 UTC): gnc_kit beta_series, pd_gains, pd_slew, panel_energy_factor. Tested by drills/code/r41.py.
+| 42 | code/design_kit.py | ADDED spof, backup_options (normal vs site-loss RPO), storage_plan | r42.py asserts |
+- R43 (19 Dec 20:15 UTC): sql_kit ISLANDS_SQL, GOOD_EVENTS_NAIVE/RTREE/FAST_SQL (R*Tree float32 note), P95_SQL. Tested by drills/code/r43.py (~60 s, naive + R*Tree are slow on purpose).

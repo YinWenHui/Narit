@@ -507,3 +507,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R41.3 (8 pts)** Compare body-fixed, 1-axis and 2-axis solar panels over β.
 - Answer ‹V›: orbit-average cos factor (eclipse included): β 0: zenith-fixed 0.32, 1-axis 0.65, 2-axis 0.65; β 60: 0.16 / 0.42 / 0.85; β 80: 0.06 / 0.17 / 1.00. 1-axis loses cos β at high β → yaw-flip or 2-axis drive; size array for the worst β of the mission.
 - Lesson R41: spacecraft cycle 4 = seasonal geometry (β), control design checked against actuator limits, power vs pointing strategy.
+
+## Round 42 (stream A, 19 Dec 19:58 UTC) — architecture, cycle 5 (harder) — solver `code/r42.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 42 | R42.1 | single points of failure Moon → dashboard | harder (cycle 5) | ~2 min | 3 | design_kit.spof (new) |
+| 42 | R42.2 | archive backup: RPO / RTO / site loss | harder | ~3 min (2 kit fixes) | 3 | design_kit.backup_options (new) |
+| 42 | R42.3 | 5 + 3 year storage plan | harder | ~1 min | 2 | design_kit.storage_plan (new) |
+
+- R42.1: SPOF = node whose removal cuts every path (BFS per node). Before: SFTP, ingest, db, api (+ CE7, CNSA GS/DC). After second pull path (HTTPS), 2 ingest, DB replica, 2 API: only CE7, CNSA_GS, CNSA_DC remain → outside NARIT control, mitigate by contract/SLA + retention at CNSA ‹U›. Queqiao-2 relay path ‹U›.
+- R42.2: separate RPO (normal) from site-loss RPO. Fixes: first version added offsite lag to normal RPO and had no site-loss column. Same-room NAS: site loss = everything lost. Tiered: restore hot 0.5 TB first (2.5 h), rebuild rest from L0.
+- R42.3: baseline 0.5 GB/d, 2 versions, 2 replicas → 8 TB at 5 y; 3 versions, 3 replicas, +40 %/yr, 3-year extension → 115 TB (x14). Size the design for the pessimistic case, buy disks yearly.
+| 43 | R43.1 | DB: gaps-and-islands with telemetry gaps | harder (cycle 5) | ~2 min | 3 | sql_kit.ISLANDS_SQL (new) |
+| 43 | R43.2 | DB: interval filtering naive / R*Tree / as-of | harder (cycle 5) | ~6 min (1 fail) | 4 | sql_kit GOOD_EVENTS_* (new) |
+| 43 | R43.3 | DB: exact p95 in SQL | harder (cycle 5) | ~1 min | 2 | sql_kit.P95_SQL (new) |
+
+## Round 43 (19 Dec 20:05 UTC, stream B) database cycle 5 — solver `code/r43.py`
+**R43.1 (8 pts)** From 1 Hz status rows, list the periods when HV was ON. Telemetry has gaps.
+- Answer ‹V›: islands = ROW_NUMBER() OVER (ORDER BY t) − ROW_NUMBER() OVER (PARTITION BY state ORDER BY t); add a gap id = running SUM(dt > 5 s) so a missing 120 s does not merge into one run → ON 100–299, (unknown 300–419), ON 420–599, OFF 600–649, ON 650–949. Never assume state across missing data.
+**R43.2 (12 pts)** Count science events taken in OBSERVATION mode and outside bad-quality intervals (1 week, ~600 k events at 1 ev/s, 401 mode intervals, 300 overlapping bad intervals).
+- Answer ‹V›: naive EXISTS/NOT EXISTS (scan intervals per event) 12.2 s; R*Tree 47 s and 1 event wrong (**SQLite R*Tree stores 32-bit floats** → boundaries at t ≈ 6e5 s rounded); as-of lookup on INDEX modes(t0) (modes don't overlap) + bounded range `b.t0 BETWEEN t − maxdur AND t` on INDEX badq(t0): 314 ms (×39), exact = numpy 409 515. PG: tstzrange + GiST `&&`/`@>` (exact), or materialise a "good time intervals" table once per release.
+**R43.3 (6 pts)** Daily p95 of a HK metric in SQLite (no percentile function).
+- Answer ‹V›: ROW_NUMBER() OVER (PARTITION BY day ORDER BY v), COUNT(*) OVER (PARTITION BY day), pick k = ⌈0.95 n⌉ → equals numpy on 5 days. PG percentile_disc / DuckDB quantile_disc.
+- Lesson R43: cycle-5 DB = temporal patterns (islands, gaps), interval joins chosen by data shape (non-overlapping → as-of; bounded duration → range), and verify special indexes' precision.
