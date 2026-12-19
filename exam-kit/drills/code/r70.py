@@ -36,7 +36,7 @@ def r2():
     gaps = db.execute(GAPS_SQL).fetchall(); nmiss = sum(g[3] for g in gaps)
     bad = sum(1 for r in best if r[5] == 0)
     print(f'rows {len(rows)}, merged unique {len(best)} (true {N - len(lost)}); naive DISTINCT(apid,seq) {naive} -> wrap aliases packets')
-    print(f'gaps found {len(gaps)} totalling {nmiss} packets (true lost {len(lost)}); kept bad-CRC copies {bad} (single-station packets; overlap picks the good copy) -> flag QF CRC_BAD, don't drop')
+    print(f'gaps found {len(gaps)} totalling {nmiss} packets (true lost {len(lost)}); kept bad-CRC copies {bad} (single-station packets; overlap picks the good copy) -> flag QF CRC_BAD, do not drop')
     assert len(best) == N - len(lost) and nmiss == len(lost) and naive < len(best)
 
 @drill('R70.3', 'reprocessing the same L0 twice gives different L1 checksums: find and fix the nondeterminism')
