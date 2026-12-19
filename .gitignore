@@ -1,3 +1,4 @@
 __pycache__/
 *.png
 exam-kit/drills/out/
+.hypothesis/

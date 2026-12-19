@@ -59,3 +59,6 @@
 - R53 (19 Dec 21:22 UTC): sql_kit DAILY_MV_DDL (trigger-maintained view), TOPN_WINDOW_SQL, TOPN_CORRELATED_SQL. Tested by drills/code/r53.py.
 | 54 | code/stream_kit.py | ADDED MIGRATION_STEPS (expand/contract), drr, span_breakdown | r54.py asserts |
 - R55 (19 Dec 21:36 UTC): fe_kit.js calendarTicks, latestWins (AbortController + debounce), symlog/symlogInv. Tested by drills/code/r55_test.js.
+| 56 | code/ai_edge_kit.py | ADDED robust_maha (MCD), bh_reject, group_permutation_importance | r56.py asserts |
+| 58 | code/tmkit.py | ADDED ls_peaks (alias-aware peak list), discord (matrix profile), phase_envelope/outside_fraction | r58.py asserts |
+- R57 (19 Dec 22:05 UTC): onboard_kit gf_mul, rs_generator, rs_encode, rs_syndromes, calib_lookup_vec. Known limits found by tests: pack_events nhit ≤ 255; Rice needs escape code for huge residuals. Tested by drills/code/r57.py (needs hypothesis).

@@ -186,3 +186,49 @@ def q15_iir_naive(x_q15, alpha_q15):
     y = int(x_q15[0]); out = []
     for x in x_q15: y = y + ((alpha_q15 * (int(x) - y)) >> 15); out.append(y)
     return np.array(out)
+
+
+# ---------------------------------------------------------------- drill R57 helpers: GF(2^8) + Reed-Solomon (CCSDS-like)
+_GF_EXP = [0] * 512; _GF_LOG = [0] * 256
+_x = 1
+for _i in range(255):
+    _GF_EXP[_i] = _x; _GF_LOG[_x] = _i; _x <<= 1
+    if _x & 0x100: _x ^= 0x187          # primitive polynomial x^8+x^7+x^2+x+1 (CCSDS 131.0 field)
+for _i in range(255, 512): _GF_EXP[_i] = _GF_EXP[_i - 255]
+
+def gf_mul(a, b): return 0 if a == 0 or b == 0 else _GF_EXP[_GF_LOG[a] + _GF_LOG[b]]
+
+def rs_generator(nsym, fcr=112, gen=11):
+    """g(x) = prod (x - alpha^(gen*(fcr+i))) — CCSDS uses fcr=112, roots step 11 (conventional basis, no dual basis here)."""
+    g = [1]
+    for i in range(nsym):
+        r = _GF_EXP[(gen * (fcr + i)) % 255]; ng = [0] * (len(g) + 1)
+        for j, c in enumerate(g): ng[j] ^= c; ng[j + 1] ^= gf_mul(c, r)
+        g = ng
+    return g
+
+def rs_encode(msg, nsym=32, **kw):
+    """Systematic RS encode: parity = remainder of msg * x^nsym / g(x). RS(255,223) -> nsym=32, corrects 16 bytes."""
+    g = rs_generator(nsym, **kw); buf = list(msg) + [0] * nsym
+    for i in range(len(msg)):
+        c = buf[i]
+        if c:
+            for j in range(1, len(g)): buf[i + j] ^= gf_mul(g[j], c)
+    return bytes(msg) + bytes(buf[len(msg):])
+
+def rs_syndromes(cw, nsym=32, fcr=112, gen=11):
+    """All zero <=> valid codeword. Non-zero -> errors detected (decoder: Berlekamp-Massey + Chien + Forney)."""
+    out = []
+    for i in range(nsym):
+        r = _GF_EXP[(gen * (fcr + i)) % 255]; s = 0
+        for c in cw: s = gf_mul(s, r) ^ c
+        out.append(s)
+    return out
+
+def calib_lookup_vec(ev_strip, ev_t, cal_strip, cal_t0, cal_gain):
+    """Vectorised 'calibration valid at event time' per strip: sort calib by (strip, t0); combined key strip*BIG + t;
+    searchsorted right - 1 -> latest t0 <= t within the same strip (else NaN). O((N+M) log M)."""
+    BIG = 1e12; key = np.asarray(cal_strip) * BIG + np.asarray(cal_t0); o = np.argsort(key); key = key[o]; g = np.asarray(cal_gain)[o]
+    k = np.searchsorted(key, np.asarray(ev_strip) * BIG + np.asarray(ev_t), 'right') - 1
+    ok = (k >= 0) & (np.asarray(cal_strip)[o][np.clip(k, 0, None)] == np.asarray(ev_strip))
+    return np.where(ok, g[np.clip(k, 0, None)], np.nan)

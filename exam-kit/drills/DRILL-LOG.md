@@ -669,3 +669,39 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R55.3 (6 pts)** A count-rate plot on log scale hides zero-count bins (log 0 = −∞) — exactly the dropouts operators need to see.
 - Answer ‹V›: symlog y' = sign(y)·log10(1 + |y|/c) (linear near 0, log for large): 0→0, 1→0.30, 1000→3.00, −5→−0.78, exact inverse for tick labels. Or mark zero bins explicitly on a log axis.
 - Lesson R55: cycle-6 front end = calendar/time-zone correctness, async race conditions, and axis transforms that keep the important values (zeros) visible.
+
+## Round 56 (stream A, 19 Dec 21:36 UTC) — AI algorithms, cycle 6 (harder) — solver `code/r56.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 56 | R56.1 | anomalies hidden inside the training month | harder (cycle 6) | ~2 min | 3 | ai_edge_kit.robust_maha (MCD, new) |
+| 56 | R56.2 | 400-channel multiple testing | harder | ~2 min | 3 | ai_edge_kit.bh_reject (new) |
+| 56 | R56.3 | feature importance with correlated inputs | harder | ~2 min | 3 | ai_edge_kit.group_permutation_importance (new) |
+
+- R56.1: 6 % fault samples in training inflate the covariance → classic model learns the fault as normal (recall 0.06). MCD (fit on most-central 75 %) → recall 1.00, FA 0.14 %. Say: "training data is never clean; use robust estimators or trim + refit".
+- R56.2: 400 tests × 144 windows at 1e-3 → 61 false alarms/day. Bonferroni (α/400) 7/day but loses hits; BH FDR 5 % middle (18/day, 179/216). Combine with persistence (n-of-m, R18) for ops.
+- R56.3: correlated thermistors share importance (T1 0.15, T2 0.06, T3 0.32 < hv 0.41) → wrong story "HV matters most". Grouped permutation: temps 1.27. Also random-forest permutation tests unrealistic combos when columns are correlated.
+- Synthetic ‹U›.
+
+## Round 58 (stream A, 19 Dec 21:50 UTC) — telemetry plotting + anomaly, cycle 6 (harder) — solver `code/r58.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 58 | R58.1 | periodic interference in gappy count rate | harder (cycle 6) | ~2 min (1 peak-picking fix) | 3 | tmkit.ls_peaks (new, astropy) |
+| 58 | R58.2 | wrong-shape anomaly without labels | harder | ~2 min | 2 | tmkit.discord (matrix profile, new) |
+| 58 | R58.3 | fan chart + orbit-shape outlier | harder | ~1 min | 3 | tmkit.phase_envelope/outside_fraction (new) |
+
+- R58.1: FFT needs uniform samples; Lomb-Scargle handles gaps. Peak 27.03 mHz (true), FAP ~0. Fix: top-3 list was filled by main-lobe neighbours → exclusion 3/T; remaining side peaks ±0.14 mHz = 1/7200 s orbit-gap alias (window function) — say so, don't report as new lines.
+- R58.2: matrix profile = distance of each window to its nearest other window (z-normalised); the max (discord) is the most unusual shape. Found 5183 (window overlaps 5200–5260). Amplitude limits never hit. O(n²): stumpy/MASS for long series.
+- R58.3: same min/max, different timing → limit checks blind; per-phase 1–99 % envelope from 30 reference orbits (fan chart) flags 72 % of bins. Plot median + band, overlay current orbit.
+- Synthetic ‹U›.
+| 57 | R57.1 | coding: Reed-Solomon encode + syndromes | harder (cycle 6) | ~3 min | 4 | onboard_kit gf_mul/rs_generator/rs_encode/rs_syndromes (new) |
+| 57 | R57.2 | coding: vectorised calib lookup 1 M events | harder (cycle 6) | ~2 min | 3 | onboard_kit.calib_lookup_vec (new) |
+| 57 | R57.3 | coding: property-based tests (hypothesis) | harder (cycle 6) | ~10 min (2 timeouts) | 4 | test only |
+
+## Round 57 (19 Dec 21:43 UTC, stream B) coding cycle 6 — solver `code/r57.py`
+**R57.1 (10 pts)** Add Reed-Solomon protection to the downlink frame (RS(255,223) as in CCSDS). Encode and detect errors.
+- Answer ‹V› (conventional basis; CCSDS dual-basis not done ‹U›): GF(2⁸) with primitive poly x⁸+x⁷+x²+x+1 (0x187), generator roots α^(11·(112+i)), i = 0..31; systematic encode = remainder of msg·x³² / g(x) → 255 B (223 + 32), overhead 14.3 %, corrects up to 16 byte errors. Syndromes all 0 for a valid codeword, 32/32 non-zero after one byte error. Decoding = Berlekamp-Massey + Chien search + Forney; interleave depth I spreads burst errors.
+**R57.2 (8 pts)** Apply the calibration valid at each event's time (per strip, 5 versions) to 1 M events fast.
+- Answer ‹V›: combined sort key strip·10¹² + t0, `searchsorted(..., 'right') − 1`, check same strip → 72 ms for 1 M events vs per-event boolean-mask loop ≈ 4 s (×58); identical on 2000 samples; 5118 events before the first calibration → NaN (flag, don't guess). Same idea as SQL as-of join (R33.2).
+**R57.3 (10 pts)** Prove the event codec (R16.1) and Rice coder (R47.2) are correct.
+- Answer ‹V›: hypothesis property "decode(encode(x)) == x": 150 random event lists and 100 residual lists pass; but random search rarely reaches limits → add explicit boundary tests: nhit 255 OK, 256 → AssertionError (8-bit nhit field: split events or 16-bit field); one 2²² residual in a Rice block costs 756 bits (unary blow-up) → add an escape (raw) code. **Process issue**: first hypothesis runs with 300-hit lists and ±2⁴⁰ residuals timed out (big-int bit writer + shrinking) → keep generated sizes small and test limits explicitly.
+- Lesson R57: cycle-6 coding = standard FEC maths, vectorised lookups instead of loops, and tests that cover limits (properties + boundaries).

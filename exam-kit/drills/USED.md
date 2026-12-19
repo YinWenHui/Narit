@@ -161,3 +161,12 @@ R54.3 trace spans: self time (minus union of children), p95 share in slowest 5 %
 R55.1 calendar-aware month/year ticks in Bangkok zone (fix of R45 caveat), ticks on the 1st 00:00 local
 R55.2 search box race: naive shows stale "L", AbortController latest-wins + debounce shows "L3s7" with 1 request
 R55.3 symlog axis for counts with zeros/negatives, exact inverse
+R56.1 training data with 6 % fault samples: classic Mahalanobis recall 0.06 vs MinCovDet (MCD) recall 1.00 at chi2 0.999
+R56.2 400 channels every 10 min: per-channel 1e-3 → 61 false alarms/day, Bonferroni 7 (164/216 hits), BH FDR 18 (179/216)
+R56.3 3 correlated thermistors: single-column permutation splits importance (each < hv), grouped permutation temps 1.27 > hv 0.42
+R58.1 gappy count rate (occultation gaps): Lomb-Scargle finds 27.03 mHz wheel coupling, FAP ~0; side peaks ±0.14 mHz = orbit-gap aliases
+R58.2 matrix-profile discord (z-norm, m=100) finds wrong-shape HV ramp at 5183 (inj 5200), distance 12.4 vs median 2.1; amplitude limit 0 hits
+R58.3 fan chart (1-99 % per phase from 30 orbits): normal orbit 4 % outside, eclipse 3.6 min late 72 % outside; min/max limits blind
+R57.1 Reed-Solomon RS(255,223) GF(2^8) poly 0x187, g roots α^(11(112+i)): encode + syndromes (detect), 14.3 % overhead
+R57.2 calibration valid at event time for 1 M events: combined-key searchsorted 72 ms vs loop ~4 s
+R57.3 hypothesis property tests on codecs: random round-trip OK, boundary nhit 256 overflows, Rice unary blow-up
