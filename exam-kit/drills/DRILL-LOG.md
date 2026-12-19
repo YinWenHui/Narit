@@ -623,3 +623,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R51.3 (8 pts)** No magnetic field at the Moon. How does the orbiter unload wheel momentum, and how often?
 - Answer ‹V calc, inputs ‹U››: gravity gradient T = 3μ/(2r³)|ΔI| sin 2θ = 1.38e-4 Nm (ΔI 400 kg·m², 10° offset, constant in a nadir-pointing frame → secular), SRP 1.8e-5 Nm (10 m², 0.3 m offset). 20 Nms wheels saturate in 1.7 d (GG) / 13 d (SRP) → thruster dumps: 20 N·s at 1 m arm ≈ 9 g hydrazine each (×2 without pure couples) + small Δv disturbance → MATCH must tolerate brief attitude/thruster events (flag data).
 - Lesson R51: spacecraft cycle 5 = propellant budgets from Δv, optimal multi-sensor attitude, and the Moon-specific momentum management (no magnetorquers).
+
+## Round 52 (stream A, 19 Dec 21:08 UTC) — architecture, cycle 6 (harder) — solver `code/r52.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 52 | R52.1 | 8-year TCO on-prem vs cloud, egress | harder (cycle 6) | ~2 min | 3 | design_kit.tco (new) |
+| 52 | R52.2 | replicated metadata DB: stale reads vs R/W quorum | harder | ~2 min (1 import fix) | 3 | design_kit.quorum_stale (new) |
+| 52 | R52.3 | degradation ladder when half the servers are down | harder | ~1 min | 2 | design_kit.shed_plan (new) |
+
+- R52.1: prices are placeholders ‹U› (USD 23/TB-month storage, 90/TB egress). Storage growth alone: cloud passes on-prem only in year 8; a popular public portal (20 TB/month downloads) makes cloud dearer from year 3 → egress is the hidden driver; hybrid = on-prem archive + CDN/cloud cache for portal.
+- R52.2: R + W > N guarantees overlap → no stale reads (costs latency and availability during a partition). R1W1 62 % stale 0.5 s after write. Choose per data: alarm acks / job state quorum, quicklook eventual.
+- R52.3: rank by mission priority then load: at 50 % keep L0 archive write, alarm engine, live HK (40 units). Greedy can keep a low-priority small item while dropping a higher one → state the rule explicitly in the runbook (strict priority cut-off).
+| 53 | R53.1 | DB: incremental view with triggers | harder (cycle 6) | ~3 min | 4 | sql_kit.DAILY_MV_DDL (new) |
+| 53 | R53.2 | DB: top-N per group | harder (cycle 6) | ~2 min | 3 | sql_kit TOPN_WINDOW_SQL/TOPN_CORRELATED_SQL (new) |
+| 53 | R53.3 | DB: JSON schema-on-read vs generated column | harder (cycle 6) | ~2 min | 3 | measured |
+
+## Round 53 (19 Dec 21:15 UTC, stream B) database cycle 6 — solver `code/r53.py`
+**R53.1 (12 pts)** Keep a daily count/sum per layer always up to date even with late data, deleted bad events and recalibration updates, without recomputing.
+- Answer ‹V›: insert-only would break on DELETE/UPDATE → AFTER INSERT/DELETE/UPDATE triggers adjust (n, sum) of the OLD and NEW (day, layer) keys (UPSERT for new keys). 300 k inserts with triggers 0.29 s; after 50 late rows, deleting 1/97, recalibrating layer 4 and moving rows layer 6 → 5: 28 view rows, 0 mismatches vs full recompute. Store sums, not means (R12.1); PG: trigger or Timescale continuous aggregate with refresh window.
+**R53.2 (8 pts)** Report the 3 hottest strips per layer per day.
+- Answer ‹V›: ROW_NUMBER() OVER (PARTITION BY day, layer ORDER BY n DESC, strip) ≤ 3 (tie-break by strip for deterministic output) → 105 rows; day 0 layer 1: strips 5 (2402), 11 (1236), 8. Correlated "count of better rows < k" gives identical rows, same time here (166 vs 169 ms) because the GROUP BY over 400 k hits dominates and groups have 16 rows; correlated is O(g²) per group → window wins for large groups.
+**R53.3 (8 pts)** HK arrives as JSON documents (fields change with firmware). Queries on one field are slow. Fix without losing flexibility.
+- Answer ‹V›: keep raw JSON (schema-on-read) but add a VIRTUAL generated column hv = json_extract(doc,'$.hv') + index: 54 ms scan → 0.01 ms index seek (×7500), same 279 rows. PG: jsonb + expression index or GIN. Promote stable fields to real columns; leave rare ones in JSON.
+- Lesson R53: cycle-6 DB = correctness of incremental aggregates under change, deterministic ranking queries, and hybrid JSON/relational design.
