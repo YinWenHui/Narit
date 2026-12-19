@@ -147,3 +147,15 @@ Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2
 **R11.3 (8 pts)** CNSA delivery stops for 3 days, then a 1-day SEP at ×100 volume arrives in the backlog. How long to recover, and what are the top risks?
 - Answer ‹V calc›: backlog 4.5 GB; drain = backlog/(capacity − 44 MB/day): 100 MB/d → 80 d, 500 MB/d → 9.8 d, 2 GB/d → 2.3 d → size ingest for ≥ 10× quiet rate and process HK first, science after. FMEA top RPN: wrong calib version (224) > time correlation (126) > merge duplicates (120) > disk full (72) > delivery outage (70: high occurrence but easy to detect).
 - Lesson R11: harder arch marks = one clean copy from many sources, sizing for the worst state (SEP) not the average, recovery time after outage, and naming what you do NOT control (CNSA path) as an assumption + interface agreement (ICD, manifest, latency SLA).
+| 12 | R12.1 | database: composable rollups (n/sum/sumsq), late refresh | hard (cycle 2) | ~3 min | 3 | sql_kit ROLLUP_* (new) |
+| 12 | R12.2 | database: latest-value upsert, out-of-order writers | hard | ~1 min | 2 | sql_kit LATEST_* (new) |
+| 12 | R12.3 | database: NoSQL bucket docs vs relational events | hard | ~3 min | 3 | sql_kit.bucket_docs (new) |
+
+## Round 12 (19 Dec 11:04 UTC) database design cycle 2, hard — solver `code/r12.py`
+**R12.1 (10 pts)** A Grafana panel shows hourly temperature computed as the average of the 1-minute averages. During a 15-min link dropout only 1 in 10 samples arrived (and it was a warm period). What's wrong, and design rollups that stay exact, including late data.
+- Answer ‹V›: avg of avgs weights sparse minutes equally → 22.48 °C vs true 20.31 °C. Store n, sum, sum², min, max per minute (`ROLLUP_DDL`); hourly avg = Σs/Σn, sd from Σss; min/max of min/max → exact. Late rows: re-run the upsert refresh for the window [now − lateness, now) (continuous-aggregate idea). Also say: a time-weighted mean is a different question (gap-filled), state which one you report.
+**R12.2 (6 pts)** A `latest` table feeds dashboard tiles; two ingest workers write out of order. Make it correct.
+- Answer ‹V›: `ON CONFLICT(channel) DO UPDATE ... WHERE excluded.t > latest.t` → keeps t=102 value 27.9; naive `INSERT OR REPLACE` shows the stale t=101 value 30.0 as current (a false alarm on the tile).
+**R12.3 (10 pts)** Store MATCH-like detector events (t, layer, strip x/y, ADC; 200 k events/h here) in a document DB. Design the document, check size limits, compare with relational for a filtered histogram.
+- Answer ‹V›: bucket pattern, one doc per detector per minute, columnar arrays + `fields` list, `n` precomputed: 60 docs, ≤ 100 kB each; 16 MB doc limit → ~9000 ev/s max at 60 s buckets (SEP storm → shorter buckets or rows). Histogram of layer 2, 600–1800 s: relational 11 ms vs JSON unpack 37 ms, same result. Docs win for "give me minute X" and per-bucket counts; relational/columnar (Parquet) wins for per-event filters. Index docs on (det, t0).
+- Lesson R12: DB answers score on correctness traps (gaps, late, out-of-order) more than on engine names.

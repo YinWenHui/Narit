@@ -32,3 +32,6 @@ R10.3 TRIAD zenith/Sun attitude quaternion, panel-Sun angle, pointing error
 R11.1 E/M/A MATCH ground segment via CNSA delivery, multi-station merge_best (CRC > bit err > earliest)
 R11.2 sizing: geometric factor → GCR event rate, event budget, SEP x1000 → Flux mode, 5-y storage
 R11.3 3-day delivery outage + SEP burst: backlog drain vs capacity + FMEA ranked
+R12.1 avg-of-avg bug with link dropout; n/sum/sumsq/min/max rollup + late-window refresh
+R12.2 latest-value upsert WHERE excluded.t > latest.t vs INSERT OR REPLACE
+R12.3 NoSQL bucket pattern per minute vs relational events, 16 MB limit, json_each histogram

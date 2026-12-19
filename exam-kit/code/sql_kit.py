@@ -75,3 +75,29 @@ ORDER BY apid, epoch, ert;"""
 def gap_report(con):
     """Rows (apid, epoch, after_seq, next_seq, missing). missing = 16383 means a duplicate/replay (diff 0)."""
     return con.execute(GAP_SQL).fetchall()
+
+# ---- added drill round 12 (19 Dec): rollups that compose, latest-value upsert, document bucket pattern ----
+ROLLUP_DDL = """CREATE TABLE IF NOT EXISTS hk_1min(channel TEXT, m INTEGER, n INTEGER, s REAL, ss REAL, mn REAL, mx REAL,
+  PRIMARY KEY(channel, m));"""   # store n, sum, sum of squares, min, max -> any coarser avg/std/min/max is exact
+ROLLUP_REFRESH_SQL = """INSERT INTO hk_1min
+SELECT channel, (t/60)*60, COUNT(*), SUM(value), SUM(value*value), MIN(value), MAX(value) FROM hk
+WHERE t >= :t0 AND t < :t1 GROUP BY channel, (t/60)*60
+ON CONFLICT(channel, m) DO UPDATE SET n=excluded.n, s=excluded.s, ss=excluded.ss, mn=excluded.mn, mx=excluded.mx"""
+# refresh window [now - lateness, now) every run -> late rows are folded in (TimescaleDB continuous aggregate idea)
+HOURLY_FROM_ROLLUP_SQL = """SELECT channel, (m/3600)*3600 h, SUM(s)/SUM(n) avg, MIN(mn) mn, MAX(mx) mx,
+  SQRT(MAX(SUM(ss)/SUM(n) - (SUM(s)/SUM(n))*(SUM(s)/SUM(n)), 0)) sd FROM hk_1min GROUP BY channel, h"""
+
+LATEST_DDL = "CREATE TABLE IF NOT EXISTS latest(channel TEXT PRIMARY KEY, t REAL, value REAL)"
+LATEST_UPSERT_SQL = """INSERT INTO latest VALUES(?,?,?)
+ON CONFLICT(channel) DO UPDATE SET t=excluded.t, value=excluded.value WHERE excluded.t > latest.t"""   # out-of-order safe
+
+def bucket_docs(events, seconds=60):
+    """Document 'bucket pattern' (MongoDB time-series style): one doc per (detector, minute) with arrays.
+    events: iterable of dict(t, det, layer, x, y, adc). Returns list of dicts."""
+    from collections import defaultdict
+    b = defaultdict(lambda: {'n': 0, 'ev': []})
+    for e in events:
+        k = (e['det'], int(e['t'] // seconds) * seconds); d = b[k]; d['n'] += 1
+        d['ev'].append([round(e['t'] - k[1], 6), e['layer'], e['x'], e['y'], e['adc']])
+    return [{'_id': f'{k[0]}:{k[1]}', 'det': k[0], 't0': k[1], 'n': v['n'], 'fields': ['dt', 'layer', 'x', 'y', 'adc'], 'ev': v['ev']}
+            for k, v in sorted(b.items())]

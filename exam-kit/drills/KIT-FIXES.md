@@ -15,3 +15,4 @@
 - R9 (19 Dec 10:50 UTC): pipeline_kit cuc_decode/cuc_encode/time_correlate (lower-envelope)/obt_epochs (+ numpy import fix), sql_kit GAP_SQL + gap_report. Tested by drills/code/r09.py; check_env.py still passes.
 | 10 | code/gnc_kit.py | ADDED q_from_dcm (Shepperd), triad(), eclipse_max_minutes() | r10.py asserts + 200 random q round trips |
 - R11 (19 Dec 11:05 UTC): design_kit merge_best, event_budget, backlog_drain. Tested by drills/code/r11.py. Note: MATCH lunar orbit = no SAA (R7.2 is LEO-only).
+| 12 | code/sql_kit.py | ADDED ROLLUP_DDL/REFRESH/HOURLY, LATEST_DDL/UPSERT, bucket_docs | r12.py asserts |
