@@ -1,0 +1,179 @@
+===== t1_chain =====
+q_am_fC                      242.8050003901657
+adc_am_mean                  254.6084375
+fC_per_ADC                   0.953640825002768
+keV_per_ADC                  21.54681146417231
+vata_range_MeV               (0.49933320897501, 230.46148106538922)
+vata_noise_keV_sigma         22.594262849547963
+baseline_sigma_ADC           2.86625
+baseline_sigma_keV           61.758548359183884
+noise_only_res_pct           2.6509119518083524
+e1MeV_mpv_keV                172.57921158198786
+e1MeV_mpv_ADC                8.009501167676238
+e1MeV_mpv_fC                 7.6381873014034
+e10MeV_mpv_keV               176.3318112205154
+e10MeV_mpv_ADC               8.18366149041203
+e10MeV_mpv_fC                7.804273695259911
+e100MeV_mpv_keV              175.8695682194477
+e100MeV_mpv_ADC              8.16220852500059
+e100MeV_mpv_fC               7.78381527162619
+dE_2PSD_p25_MeV              5.204558662918607
+dE_2PSD_p100_MeV             1.6445604342817854
+dE_2PSD_a60_MeV              38.78465599562162
+dE_2PSD_a400_MeV             6.545497942876802
+range_BGO_p100_mm            19.56897581976457
+range_BGO_p130_mm            30.762409706593274
+range_BGO_a400_mm            19.663419909571974
+bgo_total_X0                 1.9677996422182469
+npe_for_9pct_FWHM            684.5781530864198
+deadtime                     {0.034: 0.03399988440039304, 340: 328.8201160541586, 3400: 2537.3134328358205}
+max_rate                     10000.0
+events_per_day               {'e': 2592.0, 'p': 259.2, 'alpha': 86.4}
+G_d10                        18.24789820271623
+ang_rms_d10                  6.622663162811077
+G_d20                        10.952647565545625
+ang_rms_d20                  3.6181514729098563
+
+===== t2_packets =====
+packet bytes 2064 | header 16 | ADC words 960 -> 1920 B
+bad CRC packets 1 | missing seq [7, 50]
+max |mean - Table2| ADC 0.134 | mean sigma 2.876
+hex of first 16 B: eb 90 0b 05 00 00 00 00 03 e8 00 00 08 00 64 e9
+event bytes raw 186 | zero-suppressed 82 | reduction 0.559
+rate  0.034 ev/s ->    0.241 MB/day  (0.022 kbit/s)
+rate     10 ev/s ->   70.848 MB/day  (6.560 kbit/s)
+rate    340 ev/s -> 2408.832 MB/day  (223.040 kbit/s)
+baseline packet overhead: header share 0.78 % | bits per 64-ch sample 1100.8
+
+===== t3_modes_layers =====
+(0, 'STORAGE', 'OBSERVATION', False, 'STORAGE exits only to STANDBY')
+(1, 'STORAGE', 'STANDBY', True, 'ok')
+(2, 'STANDBY', 'CALIBRATION', False, 'temperature outside -40..+50 C')
+(3, 'STANDBY', 'CALIBRATION', True, 'ok')
+(4, 'CALIBRATION', 'BASELINE', True, 'ok')
+(5, 'BASELINE', 'OBSERVATION', True, 'ok')
+(6, 'OBSERVATION', 'FLUX', True, 'ok')
+(7, 'FLUX', 'STORAGE', True, 'auto: fault ASIC overcurrent')
+records 6000 | kept after threshold 2929 | peak bin ADC 250 | mean rate/s 24.41
+
+===== t4_calibration =====
+channel mapping mean|raw-filt-baseline|: {'Z=ch9-16': 0.4890625000000055, 'Z=ch1-8': 90.3221875}
+
+STD of strip means (layer, src, ddof, raw, filt, paper_raw, paper_filt)
+   L1-Z Am 0 41.95 2.25 44.84 2.41
+   L1-Z Am 1 44.84 2.41 44.84 2.41
+   L2-X Am 0 35.55 1.31 38.0 1.4
+   L2-X Am 1 38.0 1.4 38.0 1.4
+   L6-X Am 0 43.32 0.99 46.31 1.06
+   L6-X Am 1 46.31 1.06 46.31 1.06
+   L7-Z Am 0 61.35 2.37 65.58 2.54
+   L7-Z Am 1 65.58 2.54 65.58 2.54
+   L1-Z Pu 0 29.46 2.25 32.94 2.52
+   L1-Z Pu 1 32.94 2.52 32.94 2.52
+   L2-X Pu 0 31.65 1.39 34.68 1.52
+   L2-X Pu 1 34.68 1.52 34.68 1.52
+   L6-X Pu 0 42.32 1.07 45.25 1.15
+   L6-X Pu 1 45.25 1.15 45.25 1.15
+   L7-Z Pu 0 61.22 2.75 65.45 2.94
+   L7-Z Pu 1 65.45 2.94 65.45 2.94
+
+per-strip calibration
+  L1-Z gain_Am keV/ADC [21.73 21.96 21.44 21.77 21.4  21.59 21.36 21.56]
+  L1-Z gain_Pu keV/ADC [  29.02   21.98   28.45 1069.92   21.44   21.62   21.42   21.71] robust-z flags strips [1, 3, 4]
+  L1-Z 2-pt gain [ 4.4 21.6  4.4  1.3 20.9 21.  20.4 19.5] offset keV [4375.   96. 4357. 5151.  132.  147.  244.  535.] Am/Pu ratio [ 1.421  1.065  1.411 52.29   1.065  1.066  1.067  1.071]
+  L2-X gain_Am keV/ADC [21.61 21.65 21.45 21.64 21.43 21.36 21.54 21.68]
+  L2-X gain_Pu keV/ADC [ 25.05  21.73  21.54  21.74  21.47  21.47 525.15  21.75] robust-z flags strips [1, 7]
+  L2-X 2-pt gain [ 6.8 20.5 20.2 20.1 20.8 19.7  1.3 20.6] offset keV [3749.  295.  331.  384.  155.  429. 5144.  275.] Am/Pu ratio [ 1.234  1.068  1.068  1.069  1.066  1.07  25.937  1.067]
+  L6-X gain_Am keV/ADC [21.36 21.49 21.32 21.28 21.3  21.35 21.26 21.49]
+  L6-X gain_Pu keV/ADC [20.8  21.01 20.92 20.97 20.97 21.12 20.97 21.08] robust-z flags strips []
+  L6-X 2-pt gain [37.  33.6 30.2 27.7 28.4 25.8 27.2 30.9] offset keV [-4010. -3085. -2282. -1666. -1830. -1144. -1542. -2394.] Am/Pu ratio [1.036 1.04  1.044 1.048 1.047 1.052 1.049 1.044]
+  L7-Z gain_Am keV/ADC [21.61 22.2  21.54 21.83 21.57 21.65 21.57 21.61]
+  L7-Z gain_Pu keV/ADC [21.5  22.21 21.4  21.77 21.44 21.56 21.44 21.53] robust-z flags strips [2]
+  L7-Z 2-pt gain [23.5 21.9 24.  22.7 23.9 23.2 23.7 22.9] offset keV [-471.   65. -639. -221. -586. -400. -548. -323.] Am/Pu ratio [1.058 1.065 1.057 1.061 1.057 1.059 1.058 1.06 ]
+
+resolution budget (keV/ADC=21.55); cols: layer src res% FWHM_keV FWHM_ADC sigma_noise_keV sigma_other_keV
+   L1-Z Am 3.3 180.5 8.4 61.8 45.4
+   L1-Z Pu 3.4 172.8 8.0 61.8 39.6
+   L2-X Am 2.8 152.0 7.1 61.8 18.7
+   L2-X Pu 2.7 139.8 6.5 61.8 0.0
+   L6-X Am 3.7 205.2 9.5 61.8 61.5
+   L6-X Pu 3.3 171.7 8.0 61.8 38.8
+   L7-Z Am 3.0 162.4 7.5 61.8 30.7
+   L7-Z Pu 3.4 175.9 8.2 61.8 42.0
+
+LSENS AIC wins {'Am': {'Gaussian': 0, 'G+Exp': 10, 'EMG': 0, 'HyperEMG': 22}, 'Pu': {'Gaussian': 4, 'G+Exp': 7, 'EMG': 9, 'HyperEMG': 12}} | R2 range (0.982, 0.996) | chi2/dof<0.1: [(('L1', 'G+Exp'), 0.017), (('L2', 'G+Exp'), 0.086), (('L6', 'G+Exp'), 0.021), (('L7', 'G+Exp'), 0.017), (('L7', 'HyperEMG'), 0.058)]
+
+synthetic fit (model, chi2/dof, R2, AIC, FWHM_ADC, peak_ADC, res%)
+   Gaussian 41.159 0.978 708.76 8.876 251.398 3.531
+   G+Exp 5.736 0.985 682.844 7.016 252.496 2.779
+   EMG 9.734 0.994 609.144 8.884 252.646 3.516
+   HyperEMG 0.886 0.999 437.554 8.505 252.211 3.372
+
+===== t5a_autocal =====
+threshold lesson: {0.5: {'threshold_ADC': 215.2, 'Pu_peak_ADC': 239.9, 'Pu_survives': True}, 0.0: {'threshold_ADC': 252.1, 'Pu_peak_ADC': 239.9, 'Pu_survives': False}}
+frac_baseline=0.5 thr=paper: tp=5 fp=0 missed=[] gain_err_median=0.12% 2pt_median=0.44%
+frac_baseline=0.0 thr=paper: tp=5 fp=59 missed=[] gain_err_median=0.46% 2pt_median=nan%
+frac_baseline=0.0 thr=baseline5sigma: tp=5 fp=0 missed=[] gain_err_median=0.13% 2pt_median=0.53%
+
+===== t5b_monitor =====
+faults injected (channel: kind, start day): {7: ('pedestal_step', 10.0), 22: ('gain_drift', 15.0), 40: ('hot_strip', 20.0), 55: ('dead', 25.0)}
+expected hits per channel per day: 367.0
+- naive fixed limit on pedestal
+    detected {}
+    false alarms 64 {0: 0.06, 1: 0.06, 2: 0.06, 3: 0.06, 4: 0.06, 5: 0.06}
+- pedestal: T-regression + CUSUM
+    detected {7: 10.0, 55: 25.0}
+    false alarms 0 {}
+- gain (test pulse): T-regression + CUSUM
+    detected {22: 15.45}
+    false alarms 0 {}
+- occupancy: daily Poisson z vs fleet median (|z|>5)
+    detected {40: 20, 55: 25}
+    false alarms 0 {}
+- Isolation Forest on daily [ped_resid, noise, pulse_resid, occ_z]
+    detected {7: 29, 55: 25}
+    false alarms 0 {}
+- robust-z (median/MAD of training days) on same 4 features, any |z|>10
+    detected {7: 10, 22: 15, 40: 20, 55: 25}
+    false alarms 0 {}
+
+===== t5c_nrt =====
+streaming pedestal: true 410.0 est mean 409.82 sigma 2.92
+SEP: onset 600 min, alarm at 601 min (delay 1 min) | peak true 1636 cps, measured 1400, dead-time corrected 1628 (loss 14.4%)
+quiet day false alarm bin: -1
+Lomb-Scargle best period (d): 398.5 | true 398.9 | daily counts ~ 2596
+
+===== t5d_pid =====
+MIP electron per-layer trigger efficiency at alpha-test gain (thr = k*62 keV), MPV keV: ({3: 0.632, 4: 0.407, 5: 0.232}, np.float64(176.3))
+cut per-class PID rate {'e': np.float64(0.944), 'p': np.float64(0.995), 'alpha': np.float64(0.999)} | confusion rows=true [[1699, 101, 0], [0, 1791, 9], [0, 1, 1799]]
+GBT per-class PID rate {'e': np.float64(1.0), 'p': np.float64(0.999), 'alpha': np.float64(1.0)} | confusion rows=true [[1800, 0, 0], [0, 1799, 1], [0, 0, 1800]]
+E_meas<30 MeV, e/p only: GBT acc 1.0 n 1609
+
+===== t6_extra =====
+== A. DSSD/BGO
+Am-241: main 5486 keV, intensity-weighted mean 5478.6, fitted peak at sigma 70 keV 5463.3 (bias -22.7 keV)
+Pu-239: main 5156.59 keV, intensity-weighted mean 5148.4, fitted peak at sigma 70 keV 5132.4 (bias -24.2 keV)
+2-point gain using main-line energies on fitted peaks: gain error -0.37 %
+BGO dual gain: {'ratio_true': 16.0, 'ratio_median': 15.9874606918239, 'ratio_fit': 16.009256202651386, 'hg_saturates_MeV': 102.375, 'lg_max_MeV': 1638.0, 'merged_err_p95_pct': 1.7753850165833533}
+accidental coincidence, window 1 us (assumed): quiet 2e-08 /s ; SEP 3000x3000 cps 18.0 /s
+== B. SAA vs lunar orbit
+Moon angular radius from 200 km 63.7 deg; blocks 27.9 % of the sky
+worst-case Earth occultation per 2 h orbit: 35.4 % = 42 min
+context (magnetotail) baseline vs global baseline (hits, anomaly hours, false-alarm hours): {'global_hits_FA': (6, 6, 264), 'context_hits_FA': (6, 6, 0), 'tail_hours': 264}
+== C. dead time 100 us (n, nonpar formula, nonpar sim, par formula, par sim)
+   100 99.0 101.2 99.0 101.2
+   1000 909.1 912.6 904.8 909.0
+   3000 2307.7 2313.1 2222.5 2225.1
+   10000 5000.0 4999.9 3678.8 3683.3
+   30000 7500.0 7503.1 1493.6 1493.2
+   paralyzable max observable rate 1/(e tau) = 3679 cps -> above it measured rate FALLS (two true rates per measured)
+   live-time method: 2537 counts in 1 s with live fraction 0.746 -> 3401
+== D. link budget (all link parameters ASSUMED; distance [G])
+   FSPL X 8.4 GHz at 363300 km = 222.1 dB
+   FSPL X 8.4 GHz at 384400 km = 222.6 dB
+   FSPL X 8.4 GHz at 405500 km = 223.1 dB
+   35 m dish gain 67.6 dBi, G/T 50.6 dB/K; EIRP 20 dBW -> C/N0 73.1 dBHz -> max rate 5.71 Mbit/s
+   MATCH 22 bit/s: share of that link 0.0004 %, buffer for 12 h gap x2 margin 0.24 MB
+   MATCH 6560 bit/s: share of that link 0.1148 %, buffer for 12 h gap x2 margin 70.85 MB
+   MATCH 223000 bit/s: share of that link 3.9022 %, buffer for 12 h gap x2 margin 2408.40 MB
+   one-way light time 1.28 s
