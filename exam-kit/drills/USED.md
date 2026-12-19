@@ -47,3 +47,9 @@ R16.3 TC verification FSM: accept/exec timeouts, retry same id (dedupe), reject 
 R17.1 browser CCSDS decode in Web Worker (DataView, CRC JS) == Python ingest stats incl. replay
 R17.2 IndexedDB persistence across reload (file:// opaque-origin trap)
 R17.3 linked brushing plot→table, UTC + Bangkok display
+R18.1 1 ev/s trigger rate -30 %: Gaussian z on 10-s bins vs Poisson LLR CUSUM, h for 30 d no FA
+R18.2 16 SiPM bias currents: peer-ratio (per-ch baseline then cross-ch median) catches +1 %/day drift
+R18.3 rate jump real (all layers, shares kept) vs one noisy layer: chi2 of layer shares
+R19.1 Pu/Am/Cm 3-line weighted calibration, lin vs quad AIC, sigma_E inside vs extrapolated
+R19.2 in-flight MIP Moyal/Landau MPV precision vs time at ~1 trigger/s
+R19.3 gain vs temperature over lunar orbit: T-binned MPV fit, -0.2 %/degC, corrected width

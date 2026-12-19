@@ -213,3 +213,28 @@ Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2
 **R17.3 (6 pts)** Link the HK plot and the packet table: select a time range on the plot, table shows only that range; show UTC and Bangkok time.
 - Answer ‹V›: canvas mouse-down/up → time range via inverse x-scale → filter rows → re-render (t 10–20 s → 57 rows); double-click reset; CRC-bad/gap markers on the time axis; times printed `HH:MM:SSZ / HH:MM:SS BKK` (UTC+7, no DST in Thailand). Store and compute in UTC, convert only at display.
 - Lesson R17: browser tools must agree with the ground software on definitions (what counts as a packet, a gap, a duplicate) — test both on the same bytes.
+| 18 | R18.1 | HK anomaly: Poisson CUSUM at 1 ev/s | harder (rot 2) | ~4 min (1 retune) | 4 | tmkit.poisson_cusum (new) |
+| 18 | R18.2 | HK anomaly: peer-ratio multichannel drift | harder (rot 2) | ~5 min (2 bugs) | 4 | tmkit.peer_ratio_flags (new, 2 fixes) |
+| 18 | R18.3 | HK anomaly: SEP vs noisy layer chi2 | harder (rot 2) | ~1 min | 2 | tmkit.layer_consistency (new) |
+
+## Round 18 (19 Dec 16:03 UTC, stream B) HK anomaly rotation 2 — solver `code/r18.py`, plot `out/r18_cusum.png`
+Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (7.5 ev/s from assumed G and flux) and R13.1 (SEP 7,500 ev/s) used the higher assumed value: scale by ~1/7.5 (quiet ≈ 6 MB/day; conclusions on batching/backpressure unchanged).
+**R18.1 (12 pts)** The quiet trigger rate is ~1 ev/s. A 30 % trigger loss starts at t = 3 h. Detect it fast with < 1 false alarm per month.
+- Answer ‹V›: at 1 ev/s, 10-s bins hold ~10 counts → Gaussian z is wrong in the tail (P(N=0|10): exact 4.5e-5 vs normal 7.8e-4) and slow: z < −3 fired 1× falsely before the change, first real alarm 2.56 h. Poisson LLR CUSUM S = max(0, S + n ln(λ1/λ0) − (λ1−λ0)Δt): h = 8 → false alarm within 0.1 d; h = 12 → 7.3 min delay, 0 FA in 30 simulated quiet days; h = 15 → 7.8 min. Rule: delay ≈ h / KL(λ1‖λ0) = h/0.05 s.
+**R18.2 (10 pts)** 16 SiPM bias currents of one BGO layer follow temperature (lunar day ±10 °C + orbit). One SiPM starts drifting +1 %/day on day 4. Detect it without temperature false alarms.
+- Answer ‹V›: absolute z on ch5 swings −4.8…+7.6 from temperature alone (useless). Peer ratio: log X − own training baseline, minus cross-channel median at each time (common mode cancels), 30-min trailing mean, robust z > 6 → flagged after 0.34 d (0.34 % drift), 0 flags on the other 15 ch. **Bugs found**: (1) dividing by the raw cross-channel median → the drifting channel changes median rank and shifts every channel; fix = baseline each channel first. (2) zero-padded `convolve(mode='same')` → edge spikes; fix = trailing mean + warm-up mask.
+**R18.3 (6 pts)** Count rate jumps ×10. Real solar particle event or a noisy layer?
+- Answer ‹V›: compare per-layer shares to quiet shares, Pearson χ² dof 6: SEP p = 0.68 (shares kept), noisy L3 χ² = 4276, p ≈ 0, largest pull L3. Caveat ‹U›: a soft SEP spectrum also shifts shares toward the upper layers, so use the coincidence-required rate (≥ 2 layers) as the physical rate and single-layer rate as the noise monitor.
+- Lesson R18: low counts → Poisson likelihood, not Gaussian z; many identical channels → compare to peers, not to fixed limits; always check edge/warm-up and rank effects in your own detector.
+| 19 | R19.1 | detector: 3-line weighted calibration, lin vs quad, energy uncertainty | harder (cycle 2) | ~3 min | 3 | pulse_kit.calib_fit/energy_unc (new) |
+| 19 | R19.2 | detector: in-flight MIP (Landau/Moyal) calibration at ~1 trigger/s | harder | ~2 min (1 text fix) | 2 | pulse_kit.fit_moyal (new) |
+| 19 | R19.3 | detector: gain vs temperature over lunar orbit, bin-fit-correct | harder | ~2 min | 2 | pulse_kit.temp_gain_correct (new) |
+
+## Round 19 (19 Dec 16:09 UTC) detector signals cycle 2, harder — solver `code/r19.py` (lunar orbit, quiet trigger ~1/s)
+**R19.1 (10 pts)** Three alpha lines (Pu-239 5.157, Am-241 5.486, Cm-244 5.805 MeV; energies from memory ‹U› check NNDC) at ADC 2055.2 ± 0.3, 2186.1 ± 0.25, 2313.9 ± 0.4. Fit the calibration, decide linear vs quadratic, and give the energy uncertainty at ADC 2186 and ADC 1000.
+- Answer ‹V›: weighted LSQ with effective variance (σ_E = gain·σ_ADC). Linear: gain 0.0025061 MeV/ADC, offset 0.0069 MeV, χ²/dof 1.59/1, AIC 5.59; quadratic has 0 dof (χ² = 0 means nothing), AIC 6.00 → keep linear. σ_E = 0.44 keV at ADC 2186 (inside the lines) but 5.5 keV at ADC 1000 and 8 keV at ADC 400 (extrapolation; quadratic 167 keV). For non-linearity: ≥ 4 lines or a test-pulse scan over full range.
+**R19.2 (8 pts)** In lunar orbit the quiet trigger rate is ~1/s, mostly GCR. How do you check the energy scale in flight, and how long does it take?
+- Answer ‹V›: use minimum-ionizing particles: energy loss in thin Si follows a Landau (Moyal approx.), MPV ~84 keV for ~300 µm (assumed ‹U›). With 60 % clean MIPs: 30 min → MPV ± 0.28 %, 2 h (one orbit) → ± 0.12 %, 8 h → ± 0.07 % (statistical). Real limit = systematics (temperature, threshold, path length/angle → use track angle or coincidence cut).
+**R19.3 (8 pts)** Detector temperature swings ±25 °C over each 117.8-min orbit (assumed) and gain changes −0.2 %/°C. Show the effect and correct it.
+- Answer ‹V›: bin MIPs by temperature (8 bins), fit MPV per bin, linear fit position vs T → −0.201 %/°C (true −0.200), rescale each event to T_ref = 10 °C → summed spectrum width 127 → 119.6 ADC (true 120). Onboard alternative: temperature-compensated bias/gain table uplinked from this fit.
+- Lesson R19: in flight there's no source; calibration = physics peaks (MIP) + temperature model + uncertainty bands, and never trust a fit with 0 degrees of freedom.

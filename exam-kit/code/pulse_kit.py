@@ -61,3 +61,40 @@ def flattop_flags(trap, t_trig, k, m, tol=0.03):
     t = np.asarray(t_trig); n = trap.size
     a = trap[np.clip(t + k + 2, 0, n - 1)]; b = trap[np.clip(t + k + m - 2, 0, n - 1)]
     return np.abs(a - b) > tol * np.maximum(np.abs(b), 1e-9)
+
+# ---- added drill round 19 (19 Dec): calibration with uncertainty, in-flight MIP (Landau) peak, temperature gain correction ----
+def calib_fit(adc, E, sig_adc, deg=1):
+    """Weighted polynomial fit E(ADC) with peak-position errors sig_adc propagated through the slope (effective variance).
+    Returns coeffs (highest power first), covariance, chi2, dof, AIC."""
+    adc, E, s = map(lambda a: np.asarray(a, float), (adc, E, sig_adc))
+    c = np.polyfit(adc, E, deg)
+    for _ in range(3):                                         # effective variance: sigma_E = |dE/dADC| * sigma_ADC
+        sE = np.abs(np.polyval(np.polyder(c), adc)) * s
+        c, C = np.polyfit(adc, E, deg, w=1 / sE, cov='unscaled')
+    chi2 = float(np.sum(((E - np.polyval(c, adc)) / sE) ** 2)); dof = len(adc) - (deg + 1)
+    return c, C, chi2, dof, chi2 + 2 * (deg + 1)
+
+def energy_unc(c, C, adc):
+    """1-sigma calibration uncertainty of E at given ADC (covariance propagation, J C J^T)."""
+    adc = np.atleast_1d(np.asarray(adc, float)); J = np.vstack([adc ** k for k in range(len(c) - 1, -1, -1)]).T
+    return np.sqrt(np.einsum('ij,jk,ik->i', J, C, J))
+
+def fit_moyal(values, bins=200, rng=None):
+    """Fit a Moyal (Landau approximation) to energy-loss values of MIPs. Returns MPV, width and their errors."""
+    from scipy.stats import moyal
+    cnt, ed = np.histogram(values, bins=bins, range=rng); x = 0.5 * (ed[1:] + ed[:-1])
+    f = lambda xx, A, mpv, w: A * moyal.pdf(xx, mpv, w)
+    p0 = [cnt.sum() * (ed[1] - ed[0]), x[np.argmax(cnt)], np.std(values) / 3]
+    p, Cv = curve_fit(f, x, cnt, p0=p0, sigma=np.sqrt(np.maximum(cnt, 1)))
+    return dict(mpv=p[1], width=p[2], mpv_err=np.sqrt(Cv[1, 1]), width_err=np.sqrt(Cv[2, 2]))
+
+def temp_gain_correct(adc, temp, peak_fn, nbins=6, T_ref=None):
+    """Bin events by detector temperature, measure the reference peak in each bin (peak_fn(values)->position),
+    fit position = a + b*T, return corrected ADC scaled to T_ref, plus (b/a per degC) and per-bin table."""
+    temp = np.asarray(temp, float); adc = np.asarray(adc, float)
+    edges = np.quantile(temp, np.linspace(0, 1, nbins + 1)); Tc, P = [], []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (temp >= lo) & (temp <= hi); Tc.append(temp[m].mean()); P.append(peak_fn(adc[m]))
+    b, a = np.polyfit(Tc, P, 1); T_ref = np.mean(Tc) if T_ref is None else T_ref
+    corr = adc * (a + b * T_ref) / (a + b * temp)
+    return corr, b / (a + b * T_ref), list(zip(Tc, P))

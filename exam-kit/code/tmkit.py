@@ -778,3 +778,38 @@ def best_track(layer_hits, z_by_layer, max_comb=4096, **kw):
         s = f['chi2'] / max(f['ndf'], 1)
         if s < best[0]: best = (s, f, combo)
     return best[1], best[2]
+
+
+# ---------------------------------------------------------------- drill R18 helpers (low-count + multichannel)
+def poisson_cusum(counts, lam0, lam1, h=5.0, dt=1.0):
+    """Poisson log-likelihood-ratio CUSUM for a rate change lam0 -> lam1 (either direction) on counts per bin
+    of width dt. Optimal for small counts where Gaussian z is wrong (1 ev/s: most bins 0 or 1).
+    S = max(0, S + n*ln(lam1/lam0) - (lam1-lam0)*dt). Returns (first alarm index or -1, S array)."""
+    n = np.asarray(counts, float); inc = n * np.log(lam1 / lam0) - (lam1 - lam0) * dt
+    S = np.zeros(len(n)); s = 0.0; first = -1
+    for i, v in enumerate(inc):
+        s = max(0.0, s + v); S[i] = s
+        if first < 0 and s > h: first = i
+    return first, S
+
+def peer_ratio_flags(X, n_train, k=6.0, w=1):
+    """Peer comparison for N identical channels (16 SiPM bias currents, strip rates): divide each channel by the
+    median of all channels at the same time -> common mode (temperature, orbit, SEP) cancels. Then z of the
+    log-ratio vs its own training baseline (robust). w>1 smooths with a rolling mean. Returns (flags, z) shape (T, N)."""
+    X = np.asarray(X, float); L = np.log(X); L = L - np.median(L[:n_train], 0)   # each ch to its own baseline FIRST,
+    r = L - np.median(L, axis=1, keepdims=True)   # else a drifting ch changing median rank shifts all ch (R18.2 bug)
+    if w > 1:   # trailing (causal) mean, no zero-padding edge artefact (drill R18.2 bug)
+        c = np.cumsum(np.vstack([np.zeros((1, r.shape[1])), r]), 0); i = np.arange(1, len(r) + 1)
+        lo = np.maximum(i - w, 0); r = (c[i] - c[lo]) / (i - lo)[:, None]
+    med = np.median(r[:n_train], 0); s = 1.4826 * np.median(np.abs(r[:n_train] - med), 0)
+    z = (r - med) / np.where(s > 0, s, 1e-12)
+    if w > 1: z[:w - 1] = 0.0   # warm-up: window not full yet
+    return np.abs(z) > k, z
+
+def layer_consistency(counts, base_frac):
+    """Is a rate rise physical (all layers rise together, shares unchanged) or one noisy layer?
+    counts: per-layer counts in a window; base_frac: quiet per-layer share. Pearson chi2 vs expected shares,
+    dof = L-1. Returns (chi2, p_value, layer with largest pull)."""
+    from scipy.stats import chi2 as _c
+    c = np.asarray(counts, float); e = c.sum() * np.asarray(base_frac, float); pull = (c - e) / np.sqrt(e)
+    x2 = float((pull ** 2).sum()); return x2, float(_c.sf(x2, len(c) - 1)), int(np.argmax(np.abs(pull)))
