@@ -4,7 +4,7 @@ import numpy as np, matplotlib
 matplotlib.use("Agg"); import matplotlib.pyplot as plt
 warnings.filterwarnings("ignore")
 HERE = os.path.dirname(os.path.abspath(__file__)); OUT = os.path.join(HERE, "..", "out")
-import t1_chain, t2_packets, t3_modes_layers, t4_calibration, t5a_autocal, t5b_monitor, t5c_nrt, t5d_pid, t6_extra
+import t1_chain, t2_packets, t3_modes_layers, t4_calibration, t5a_autocal, t5b_monitor, t5c_nrt, t5d_pid, t6_extra, t7_rates
 from paper_data import TABLE3, TABLE2_BASELINE
 
 def run(mod):
@@ -56,7 +56,7 @@ def figs():
 
 if __name__ == "__main__":
     log = []
-    for m in (t1_chain, t2_packets, t3_modes_layers, t4_calibration, t5a_autocal, t5b_monitor, t5c_nrt, t5d_pid, t6_extra):
+    for m in (t1_chain, t2_packets, t3_modes_layers, t4_calibration, t5a_autocal, t5b_monitor, t5c_nrt, t5d_pid, t6_extra, t7_rates):
         log.append(f"===== {m.__name__} =====\n" + run(m))
     figs()
     txt = "\n".join(log); open(os.path.join(OUT, "run_log.txt"), "w").write(txt); print(txt)

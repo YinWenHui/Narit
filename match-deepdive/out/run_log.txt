@@ -178,3 +178,25 @@ context (magnetotail) baseline vs global baseline (hits, anomaly hours, false-al
    MATCH 6560 bit/s: share of that link 0.1148 %, buffer for 12 h gap x2 margin 70.85 MB
    MATCH 223000 bit/s: share of that link 3.9022 %, buffer for 12 h gap x2 margin 2408.40 MB
    one-way light time 1.28 s
+
+===== t7_rates =====
+== Geometric factor of the PSD1->PSD2 / PSD1->BGO telescope (spacing ASSUMED)
+ l_cm  G_squares_MC  G_discs_same_area(Sullivan)
+  0.5    24.027       24.409
+  1.0    18.246       18.615
+  2.0    10.967       11.170
+  3.0     6.985        7.084
+  7.0     1.887        1.895
+ check l=0 discs r=1: 9.870 = pi^2 = 9.870
+
+== Three rate levels (G from l = 3 cm, assumed: PSD1 to BGO exit)
+ G = 6.99 cm2 sr
+ (1) raw penetrating coincidences (MIP-like, pass through): 2.92 cps  [I]
+ (2) ICRC 'identified' (stop in BGO, PSD1&PSD2): 0.034 cps  [S]
+     ratio raw/identified = 86x -> most triggers are penetrating, not stopping
+     implied mean flux in acceptance windows = 4.9 e-3 /cm2/sr/s  [I]
+ (3) drill R11.2 assumption 4 /cm2/s/sr x 1.87 = 7.5 ev/s -> 3x the raw estimate, 220x ICRC identified
+   daily volume at 56 B/event, identified :     0.16 MB/day
+   daily volume at 56 B/event, raw        :    14.11 MB/day
+   daily volume at 56 B/event, drill R11.2:    36.19 MB/day
+ Dead time at raw rate: loss = n*tau = 2.9e-04 (tau 100 us) -> negligible outside SEPs

@@ -300,3 +300,15 @@ Extra sources: IAEA decay data [Am-241](https://www-nds.iaea.org/act_ddl/data/Am
 - Does MATCH need SAA handling? (Not in lunar orbit; Storage Mode during the belt crossings on transfer. Its "SAA" is the magnetotail, the Moon blocking the sky, and occultation of the link.)
 - What happens to the count rate in a huge SEP storm? (Dead-time saturation; if the dead time is paralyzable the measured rate falls above about 3.7 kcps. Use a live-time counter; switch to Flux Mode.)
 - Is MATCH's downlink a bottleneck? (Not in quiet time, about 0.24 MB/day; yes during SEP storms.)
+
+---
+
+## 7. Round 3 worked example: how many events per second? (three levels)
+Code: `code/t7_rates.py` (in `run_all.py`). Sources: ICRC PoS(2025)1357 §3.2–3.3 [S]; LISA Pathfinder radiation monitor, GCR protons > 70 MeV 0.329 (Mar 2016) to 0.397 (Dec 2016) /cm²/sr/s, [arXiv 1711.07427](https://arxiv.org/pdf/1711.07427) [S]; Sullivan (1971) two-disc geometric factor G = π²/2·[(r₁²+r₂²+l²) − √((r₁²+r₂²+l²)² − 4r₁²r₂²)] [S formula].
+- [S] ICRC counts only **identified events**: enough ΔE in PSD1 **and** PSD2, and the particle **stops in the BGO**. Peak acceptance e 4–120, p 25–130, α 60–400 MeV. Expected rates e 0.03, p 0.003, α 0.001 cps (solar minimum).
+- [I] Geometric factor of two 32 × 32 mm squares (Monte Carlo) vs equal-area discs (Sullivan) agree within 2 %: l = 1 cm → 18.2 cm² sr, 3 cm → 7.0, 7 cm → 1.9. The layer spacing is **not published**, so l is an assumption.
+- [I] With l = 3 cm and the LPF proton flux (~0.36) + 15 % He + 1 % e: **raw penetrating coincidences ≈ 2.9 cps**, which is **~86× the identified rate (0.034 cps)**. Most triggers are particles that pass straight through (MIP-like), not stopping ones. Implied mean flux inside the acceptance windows ≈ 5×10⁻³ /cm²/sr/s.
+- [I] Drill R11.2 assumed 4 /cm²/s/sr × 1.87 cm² sr = 7.5 ev/s. That is ~10× the measured GCR flux, ~3× the raw estimate here and ~220× the ICRC identified rate. Daily volume at 56 B/event: identified 0.16 MB, raw 14 MB, drill 36 MB. The drill's conclusion (storage is not the problem; SEP is) still holds.
+- [I] Dead-time loss at the raw rate is 3×10⁻⁴ (τ 100 µs): negligible outside SEPs.
+- Interview line: "In the papers' sense an *event* is a particle that stops in the BGO, ~0.03 per second. The trigger rate including pass-through particles is probably ~100× higher, so the onboard filter, not the downlink, sets the science data volume in quiet time."
+- Likely questions: What is a geometric factor and its unit? (cm² sr; area × solid angle that converts flux to rate.) Why does the identified rate depend on energy? (A particle must stop in 22 mm of BGO, so only a window of energies counts.) What if the trigger rate is 100× the science rate? (Filter onboard; keep pass-through counts as a rate histogram for monitoring.)
