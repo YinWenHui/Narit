@@ -394,5 +394,58 @@ def backlog_drain(gen_per_day, capacity_per_day, outage_days, burst_factor=1.0, 
     backlog = gen_per_day * outage_days + gen_per_day * (burst_factor - 1) * burst_days; spare = capacity_per_day - gen_per_day
     return dict(backlog=backlog, spare_per_day=spare, drain_days=(backlog / spare if spare > 0 else float('inf')))
 
+# ---- R15-R21 mirrors (gnc slew/wheel, ai_edge psi, tmkit poisson_cusum, pulse_kit calib_fit/energy_unc)
+def slew_time_bang_bang(angle_deg, I_kgm2, torque_Nm, w_max_rad_s=None):
+    th = math.radians(angle_deg); t = 2 * math.sqrt(th * I_kgm2 / torque_Nm); w_peak = torque_Nm / I_kgm2 * t / 2
+    if w_max_rad_s and w_peak > w_max_rad_s: t = th / w_max_rad_s + w_max_rad_s * I_kgm2 / torque_Nm
+    return t
+def wheel_saturation_time(h_max_Nms, secular_torque_Nm): return h_max_Nms / abs(secular_torque_Nm)
+def psi(ref, cur, bins=10):
+    """Population Stability Index on quantile bins of ref (<0.1 stable, 0.1-0.25 watch, >0.25 shift)."""
+    r = sorted(ref); n = len(r)
+    def q(p):  # numpy linear quantile
+        h = (n - 1) * p; i = int(math.floor(h)); return r[i] if i >= n - 1 else r[i] + (h - i) * (r[i + 1] - r[i])
+    e = sorted(set(q(i / bins) for i in range(bins + 1))); e[0], e[-1] = -float('inf'), float('inf')
+    def hist(v):
+        c = [0] * (len(e) - 1)
+        for x in v:
+            for j in range(len(e) - 1):
+                if e[j] <= x < e[j + 1] or (j == len(e) - 2 and x == e[-1]): c[j] += 1; break
+        return c
+    P = [c / len(ref) + 1e-6 for c in hist(ref)]; Q = [c / len(cur) + 1e-6 for c in hist(cur)]
+    return sum((b - a) * math.log(b / a) for a, b in zip(P, Q))
+def poisson_cusum(counts, lam0, lam1, h=5.0, dt=1.0):
+    """Poisson LLR CUSUM for rate lam0 -> lam1. Returns (first alarm index or -1, S list)."""
+    s, S, first = 0.0, [], -1
+    for i, n in enumerate(counts):
+        s = max(0.0, s + n * math.log(lam1 / lam0) - (lam1 - lam0) * dt); S.append(s)
+        if first < 0 and s > h: first = i
+    return first, S
+def _inv(A):
+    n = len(A); M = [row[:] + [float(i == j) for j in range(n)] for i, row in enumerate(A)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(M[r][c])); M[c], M[p] = M[p], M[c]; d = M[c][c]; M[c] = [v / d for v in M[c]]
+        for r in range(n):
+            if r != c: f = M[r][c]; M[r] = [a - f * b for a, b in zip(M[r], M[c])]
+    return [row[n:] for row in M]
+def _wpolyfit(x, y, deg, w):
+    """Weighted LS, coeffs highest power first; cov unscaled = (J^T W^2 J)^-1 (numpy polyfit w=1/sigma)."""
+    J = [[xi ** k for k in range(deg, -1, -1)] for xi in x]; m = deg + 1
+    A = [[sum(w[i] ** 2 * J[i][a] * J[i][b] for i in range(len(x))) for b in range(m)] for a in range(m)]
+    rhs = [sum(w[i] ** 2 * J[i][a] * y[i] for i in range(len(x))) for a in range(m)]; C = _inv(A)
+    return [sum(C[a][b] * rhs[b] for b in range(m)) for a in range(m)], C
+def _polyval(c, x): return sum(ci * x ** (len(c) - 1 - k) for k, ci in enumerate(c))
+def _polyder_val(c, x): d = len(c) - 1; return sum(ci * (d - k) * x ** (d - k - 1) for k, ci in enumerate(c) if d - k > 0)
+def calib_fit(adc, E, sig_adc, deg=1):
+    """Effective-variance weighted fit E(ADC). Returns coeffs (high first), cov, chi2, dof, AIC (same as pulse_kit)."""
+    c, _ = _wpolyfit(adc, E, deg, [1.0] * len(adc))
+    for _ in range(3):
+        sE = [abs(_polyder_val(c, a)) * s for a, s in zip(adc, sig_adc)]; c, C = _wpolyfit(adc, E, deg, [1 / v for v in sE])
+    chi2 = sum(((e - _polyval(c, a)) / v) ** 2 for a, e, v in zip(adc, E, sE)); dof = len(adc) - (deg + 1)
+    return c, C, chi2, dof, chi2 + 2 * (deg + 1)
+def energy_unc(c, C, adc):
+    J = [adc ** k for k in range(len(c) - 1, -1, -1)]
+    return math.sqrt(sum(J[i] * C[i][j] * J[j] for i in range(len(c)) for j in range(len(c))))
+
 if __name__ == "__main__":
     print(__doc__); print("functions:", ", ".join(k for k, v in dict(globals()).items() if callable(v) and not k.startswith("_") and v.__module__ == "__main__"))

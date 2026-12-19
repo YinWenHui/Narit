@@ -41,6 +41,27 @@ CASES = [
  ('R13.1', 'In a solar particle event MATCH data arrive ×1000 (≈ 7,500 ev/s, from R11.2). The writer commits each event. What breaks, and redesign it.', {'STREAM'}),  # R9-R13 added 19 Dec 15:45Z, expected set before run
  ('R13.2', 'New calibration v2 must be applied to a month of L1 while the API keeps serving v1. Users must never see a mix; rollback must be instant.', {'STREAM', 'S6'}),  # R9-R13 added 19 Dec 15:45Z, expected set before run
  ('R13.3', "Operators' browsers drop the SSE stream (Wi-Fi, laptop sleep). On reconnect they must not miss alarms.", {'STREAM', 'WEB'}),  # R9-R13 added 19 Dec 15:45Z, expected set before run
+ ('R15.1', 'No labels in flight. After a thermal change the detector gain slowly drifts. How does the ground AI system notice that its model/calibration is stale and trigger retraining?', {'S9', 'AIROLE', 'S1'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R15.2', 'Onboard particle ID (e / p / α) from ΔE–E on an FPGA with no floating point. α is rare (3 %, assumed). Build and export the classifier.', {'S9', 'AIROLE', 'S5'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R15.3', 'Downlink allows only 10 % of events. 0.5 % are scientifically interesting (rare). How do you choose what to send?', {'S9', 'AIROLE', 'STREAM'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R16.1', 'Define a compact zero-suppressed event format for MATCH (7 layers × 16 ch, 14-bit ADC) and write encoder + decoder that survives corruption.', {'PKT'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R16.2', 'Reconstruct particle direction from 4 DSSD layers (L1, L2 top; L6, L7 bottom; 8 strips × 4 mm; z spacing assumed 0/−1/−6/−7 cm). Two layers have an extra noise hit.', {'S4', 'S5'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R16.3', 'Write the ground-side telecommand verification: acceptance in 5 s, execution in 30 s, retries without double execution.', {'STREAM', 'PKT'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R17.1', 'Operators get raw downlink as hex or .bin. Build an offline page that decodes CCSDS packets (APID, seq, CRC-16, gaps, duplicates, HK/science fields) without freezing the UI, and prove it matches the ground software.', {'WEB', 'PKT'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R17.2', 'The page must keep the last decoded pass after a browser reload (no server).', {'WEB'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R17.3', 'Link the HK plot and the packet table: select a time range on the plot, table shows only that range; show UTC and Bangkok time.', {'WEB', 'S2'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R18.1', 'The quiet trigger rate is ~1 ev/s. A 30 % trigger loss starts at t = 3 h. Detect it fast with < 1 false alarm per month.', {'S1'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R18.2', '16 SiPM bias currents of one BGO layer follow temperature (lunar day ±10 °C + orbit). One SiPM starts drifting +1 %/day on day 4. Detect it without temperature false alarms.', {'S1'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R18.3', 'Count rate jumps ×10. Real solar particle event or a noisy layer?', {'S1', 'S5'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R19.1', 'Three alpha lines (Pu-239 5.157, Am-241 5.486, Cm-244 5.805 MeV; energies from memory ‹U› check NNDC) at ADC 2055.2 ± 0.3, 2186.1 ± 0.25, 2313.9 ± 0.4. Fit the calibration, decide linear vs quadratic, and give the energy uncertainty at ADC 2186 and ADC 1000.', {'S4'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R19.2', 'In lunar orbit the quiet trigger rate is ~1/s, mostly GCR. How do you check the energy scale in flight, and how long does it take?', {'S4'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R19.3', 'Detector temperature swings ±25 °C over each 117.8-min orbit (assumed) and gain changes −0.2 %/°C. Show the effect and correct it.', {'S1', 'S4'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R20.1', "A payload firmware update adds two HK fields (same APID). Old and new packets both arrive (re-deliveries). Decode both and don't lose anything unknown.", {'PKT'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R20.2', 'Science packets ~1/s (quiet trigger ≈ 1 ev/s). Some passes arrive days late. Decide each day whether daily L2 can be released.', {'S6', 'STREAM'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R20.3', 'Calibration v3 for strip 7 was wrong between t0 and t1. Which published products must be corrected?', {'S6'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R21.1', 'A 100 km circular polar lunar orbit. Propagate 28 days with (a) two-body, (b) + lunar J2 (2.03e-4, from memory ‹U›), (c) + Earth third body. How does periapsis change, and what does that tell you about orbit maintenance?', {'S12'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R21.2', 'X-band 8.45 GHz downlink from that orbit. Doppler range and rate over one orbit; light time; how to time-tag detector events.', {'S12', 'S8'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
+ ('R21.3', 'I = 25 kg m², wheel torque 10 mNm, rate limit 1 °/s (assumed). Slew times for 10/90/180°. A 0.4 Nms wheel sees a 2 µNm secular torque: saturation time and how to desaturate at the Moon.', {'S12'}),  # R15-R21 added 19 Dec 17:45Z, expected set before run
 ]
 if __name__ == "__main__":
     ok = 0
