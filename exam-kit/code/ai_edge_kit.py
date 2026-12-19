@@ -175,3 +175,35 @@ def bootstrap_ci(y, s, thr, metric='recall', n=2000, alpha=0.05, seed=0):
     v = np.array([m(y[i], s[i]) for i in (rng.integers(0, len(y), len(y)) for _ in range(n))])
     v = v[~np.isnan(v)]
     return m(y, s), float(np.quantile(v, alpha / 2)), float(np.quantile(v, 1 - alpha / 2))
+
+
+# ---- R46: probability calibration + cost threshold, distillation ----
+def ece(p, y, bins=10):
+    """Expected calibration error (equal-width bins) + reliability table rows (p_mean, y_rate, n)."""
+    p = np.asarray(p, float); y = np.asarray(y, float)
+    k = np.minimum((p * bins).astype(int), bins - 1); rows = []; e = 0.0
+    for b in range(bins):
+        m = k == b
+        if m.any():
+            rows.append((p[m].mean(), y[m].mean(), int(m.sum())))
+            e += m.mean() * abs(p[m].mean() - y[m].mean())
+    return e, rows
+
+
+def cost_threshold(c_fp, c_fn):
+    """Bayes threshold on a CALIBRATED probability: alert if p > c_fp / (c_fp + c_fn)."""
+    return c_fp / (c_fp + c_fn)
+
+
+def expected_cost(y, p, thr, c_fp, c_fn):
+    a = np.asarray(p) > thr; y = np.asarray(y).astype(bool)
+    return (c_fp * (a & ~y).sum() + c_fn * (~a & y).sum()) / len(y)
+
+
+def distill(teacher, student, X_unlab, X_lab=None, y_lab=None, soft=False):
+    """Train student on teacher labels over a large unlabelled (or synthetic) set.
+    soft=True: regress teacher probability (needs a regressor student)."""
+    t = teacher.predict_proba(X_unlab)[:, 1] if soft else teacher.predict(X_unlab)
+    X = X_unlab if X_lab is None else np.vstack([X_unlab, X_lab])
+    y = t if X_lab is None else np.r_[t, y_lab]
+    return student.fit(X, y)

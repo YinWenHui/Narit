@@ -541,3 +541,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R44.1: check-then-compute without lock → 200 identical DB queries at expiry. Single-flight (one computes, others wait) → 1 query; stale-while-revalidate → users get old PNG in 0.03 s, 1 background refresh.
 - R44.2: never block the publisher on a client socket. Bounded deque per client (100) drops oldest, counts drops, sends RESYNC so the client reloads a snapshot (links R13.3). 50 fast clients got 50 000/50 000.
 - R44.3: claim = one atomic UPDATE ... WHERE id=(SELECT ... ready OR lease expired) RETURNING (PostgreSQL: FOR UPDATE SKIP LOCKED). A crashes → C re-leases job 1 (attempt 2); B heartbeats; zombie A completion rejected (fencing by worker id); max_attempts → dead letter. At-least-once → outputs must be idempotent (write to temp + atomic rename).
+| 45 | R45.1 | front end: nice time ticks + time zone | harder (cycle 5) | ~3 min | 3 | fe_kit.js timeTicks (new) |
+| 45 | R45.2 | front end: worker message batching | harder (cycle 5) | ~3 min | 3 | measured (worker_threads) |
+| 45 | R45.3 | front end: LRU tile cache + prefetch | harder (cycle 5) | ~2 min | 3 | fe_kit.js TileCache (new) |
+
+## Round 45 (19 Dec 20:19 UTC, stream B) front end cycle 5 — `code/fe_kit.js`, test `code/r45_test.js` (node)
+**R45.1 (8 pts)** Write the time-axis tick generator for a plot that zooms from 45 s to 2 years, showing UTC or Bangkok time.
+- Answer ‹V›: step table 1–2–5–10–15–30 s, 1–2–5–10–15–30 min, 1–2–3–6–12 h, 1–2–7–14 d, months, years; pick the smallest step giving ≤ 8 ticks; align ticks in the DISPLAY zone (Bangkok +7 h, no DST) and label by step (HH:MM:SS / HH:MM / date). 45 s → 10 s, 600 s → 2 min, 2 h → 15 min, 3 d → 12 h (Bangkok ticks on 00/12 local), 40 d → 1 week. Caveats found: ≥ 30 d steps must be calendar-aware (months/years, not 30/182 d multiples from epoch); 12-h ticks need the date on the 00:00 tick.
+**R45.2 (8 pts)** During an SEP the worker decoding packets sends events to the UI thread. Why does the UI freeze and how do you fix it?
+- Answer ‹V› (Node worker_threads ≈ Web Worker): 200 k events as one message each: 364 ms (549 k ev/s, structured clone + event per message); batched 2000 events into a Float64Array per message with transfer (zero-copy): 33 ms (6 M ev/s, ×11). Main thread then draws once per rAF (R4.1). At quiet 1 ev/s nothing matters; design for SEP.
+**R45.3 (8 pts)** Users pan a 1-year 1 Hz plot. Cache data chunks in the browser without unbounded memory.
+- Answer ‹V›: LRU Map (insertion order = recency) of 1-h tiles (14.4 kB each), evict while bytes > budget; prefetch ±1 neighbour on miss. Panning test (2000 steps, mostly forward): 20-tile budget hit 39.5 % → 69.8 % with prefetch; 3-tile budget 7.9 % (too small). Persist across reloads with IndexedDB (R17.2), invalidate by calib version (R13.2).
+- Lesson R45: front end cycle 5 = correct time display, message architecture under burst, and bounded caches measured by hit rate.
+
+## Round 46 (stream A, 19 Dec 20:26 UTC) — AI algorithms, cycle 5 (harder) — solver `code/r46.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 46 | R46.1 | calibrated SEP-onset alert + cost threshold | harder (cycle 5) | ~2 min | 4 | ai_edge_kit.ece/cost_threshold/expected_cost (new) |
+| 46 | R46.2 | leakage across windows of one SEP event | harder | ~3 min (1 data fix) | 3 | sklearn GroupKFold |
+| 46 | R46.3 | distil teacher into FPGA-size tree | harder | ~3 min (1 method fix) | 4 | ai_edge_kit.distill (new, soft=True) |
+
+- R46.1: threshold p > C_fp/(C_fp+C_fn) is only optimal on CALIBRATED probabilities. Naive Bayes on correlated features ECE 0.035 → isotonic 0.003; p>0.5 cost 1.61/window vs Bayes 0.0196 → 0.49 (empirical best 0.019 = theory).
+- R46.2: event-level fingerprint (spectral index, peak energy) shared by 50 windows: random KFold 0.99, GroupKFold by event 0.51 = chance. Split by event (or by time with a gap), never by window. First version's fingerprint was too weak (0.72) → 2 features, less noise.
+- R46.3: hard-label distillation was worse than training on 400 labels at F1 (teacher predicts 0 almost everywhere, rare class) → regress the teacher's probability (soft) on 50 k unlabelled windows: PR-AUC 0.37 vs 0.16 (400 labels), 32 leaves → LUT / tree_to_rules. Synthetic ‹U›.
