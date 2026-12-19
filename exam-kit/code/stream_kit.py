@@ -250,3 +250,56 @@ class TcVerifier:
             if c['tries'] > self.mr: c['state'] = 'FAILED'; continue
             c['tries'] += 1; c['t'] = now; c['state'] = 'SENT'; self.send(i, c['cmd'])
     def states(self): return {i: (c['state'], c['tries']) for i, c in self.tc.items()}
+
+# ---- added drill round 24 (19 Dec): API contracts, idempotency keys, resilient client ----
+def schema_compat(old, new, direction='response'):
+    """old/new: dict field -> (type, required bool). Returns BREAKING changes for existing clients.
+    direction='response' (server -> client, e.g. GET /telemetry): breaking = field removed/renamed or type changed;
+      adding fields (even always-present ones) is safe, clients ignore unknown fields.
+    direction='request' (client -> server, e.g. POST /ingest): breaking = new required field, optional -> required,
+      type changed; removing a field is safe only if the server ignores unknown fields (say so)."""
+    br = []
+    for f, (t, req) in old.items():
+        if f not in new:
+            if direction == 'response': br.append(f'removed/renamed {f}')
+        elif new[f][0] != t: br.append(f'type change {f}: {t}->{new[f][0]}')
+        elif direction == 'request' and new[f][1] and not req: br.append(f'now required {f}')
+    if direction == 'request':
+        br += [f'new REQUIRED field {f}' for f, (t, req) in new.items() if f not in old and req]
+    return br
+
+class IdempotentIngest:
+    """POST /ingest with Idempotency-Key header. Same key + same body -> same stored response (no second insert);
+    same key + DIFFERENT body -> 422 (client bug). Key + rows written in ONE transaction."""
+    def __init__(self, con):
+        import sqlite3; self.con = con
+        con.executescript("""CREATE TABLE IF NOT EXISTS idem(key TEXT PRIMARY KEY, body_hash TEXT, status INT, resp TEXT, t REAL);
+                             CREATE TABLE IF NOT EXISTS hk(channel TEXT, t REAL, value REAL);""")
+    def post(self, key, rows):
+        import hashlib, json
+        h = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+        with self.con:
+            r = self.con.execute('SELECT body_hash, status, resp FROM idem WHERE key=?', (key,)).fetchone()
+            if r: return (r[1], r[2]) if r[0] == h else (422, 'key reused with different body')
+            self.con.executemany('INSERT INTO hk VALUES(?,?,?)', rows)
+            resp = json.dumps({'inserted': len(rows)})
+            self.con.execute('INSERT INTO idem VALUES(?,?,?,?,strftime("%s","now"))', (key, h, 201, resp))
+        return 201, resp
+
+class CircuitBreaker:
+    """closed -> (fail_threshold consecutive failures) -> open (fail fast) -> after reset_s -> half-open (1 trial) -> closed/open."""
+    def __init__(self, fail_threshold=5, reset_s=30.0):
+        self.th, self.reset, self.state, self.fails, self.opened = fail_threshold, reset_s, 'closed', 0, None
+    def call(self, fn, now):
+        if self.state == 'open':
+            if now - self.opened < self.reset: return 'fast-fail'
+            self.state = 'half-open'
+        ok = fn(now)
+        if ok: self.state, self.fails = 'closed', 0; return 'ok'
+        self.fails += 1
+        if self.state == 'half-open' or self.fails >= self.th: self.state, self.opened = 'open', now
+        return 'fail'
+
+def backoff_delays(n, base=0.5, cap=60.0, seed=0):
+    """Exponential backoff with full jitter: delay_k = U(0, min(cap, base*2^k))."""
+    import random; r = random.Random(seed); return [r.uniform(0, min(cap, base * 2 ** k)) for k in range(n)]

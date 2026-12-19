@@ -62,3 +62,9 @@ R21.3 slew bang-bang vs rate-limited, wheel saturation 2.3 d, no magnetorquers a
 R22.1 series/parallel availability of ground chain, best redundancy = replay at delivery
 R22.2 Erlang C workers for pass dump 244 pkt/s, quiet 0.05 pkt/s
 R22.3 security zones DMZ, data diode, TC 2-person signed, WORM L0
+R23.1 retention DELETE vs DROP partition: time, file size not returned, VACUUM cost
+R23.2 resolution router (raw/1min/1h/1d ≤ 2000 pts) + stitched rollup + raw open tail == truth
+R23.3 event index choice (none/(t)/(layer,t)/covering) + partial index for rare alpha, EXPLAIN
+R24.1 API v1->v2 breaking changes, response vs request direction, /v2 + Deprecation/Sunset
+R24.2 idempotency keys + body hash in same txn, 278 retries -> 1000 rows, 422 on reuse
+R24.3 circuit breaker 600 -> 14 calls during outage, jittered exponential backoff

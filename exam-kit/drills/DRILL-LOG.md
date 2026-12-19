@@ -280,3 +280,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R22.3 (8 pts)** Draw security zones for TM in, TC out and science users; list the rules.
 - Answer: Mermaid from `mermaid_eam` (station → DMZ → one-way diode → ops zone → pull-replicated science zone → public portal; separate TC gateway with 2-person approval + signed TC). Rules: no inbound from science/web to ops, TC path separate, scan+checksum in DMZ, immutable L0 (WORM) against ransomware, MFA/least privilege/vault/separate audit log. (OT/IT segmentation, same idea as IEC 62443 zones and conduits ‹U: standard named from memory›.)
 - Lesson R22: harder architecture marks = numbers for availability and capacity + a security boundary, not more boxes.
+| 23 | R23.1 | DB: retention DELETE vs DROP partition | hard (cycle 3) | ~3 min | 3 | measured only |
+| 23 | R23.2 | DB: resolution router + stitched query | hard (cycle 3) | ~3 min | 4 | sql_kit pick_resolution, STITCH_SQL (new; 1d level added) |
+| 23 | R23.3 | DB: event index choice + partial index | hard (cycle 3) | ~3 min | 4 | measured with sql_kit.timed/explain |
+
+## Round 23 (19 Dec 17:43 UTC, stream B) database cycle 3 — solver `code/r23.py`
+**R23.1 (8 pts)** HK retention is 90 days raw. The nightly `DELETE … WHERE t < now−90d` is slow and the disk never shrinks. Why, and fix.
+- Answer ‹V›: 648 k rows: DELETE 10 days 86 ms and file stays 23.1 MB (free pages kept); VACUUM 119 ms → 14.8 MB (locks DB, rewrites file). Daily partitions: DROP 10 = 10.5 ms (×8), space freed at once. PG: declarative partitioning / Timescale `drop_chunks`; never bulk DELETE time-series.
+**R23.2 (10 pts)** The dashboard plots any range from 10 min to 1 year and must stay ≤ 2000 points, and show the last minutes even though the rollup job runs every 10 min.
+- Answer ‹V›: router: 600 s → raw, 1 d → 1-min, 30 d → 1-h, 1 y → 1-day (1-h gives 8760 > 2000; added hk_1d level). Stitch: closed minutes from rollup UNION ALL open tail aggregated from raw (cut = last refresh) → 180 min, 172 rollup + 8 raw, max diff 0 vs raw truth; rollup-only would hide the last 8 min.
+**R23.3 (12 pts)** Science events at ~1 ev/s (2 years ≈ 63 M rows). Typical query: layer = L, time window 1 day, energy 50–100 MeV. Choose indexes.
+- Answer ‹V› (1 M rows): no index 43.8 ms SCAN; (t) 7.6 ms; (layer, t) 4.0 ms; covering (layer, t, energy) 0.45 ms (×98 vs none, ×17 vs (t)). Rule: equality column first, then range, then columns the query reads. Rare class: partial index `ON ev(t) WHERE pid = 2` (1 % alpha) 0.04 ms, tiny. At 63 M: partition by month + BRIN(t) in PG.
+- Lesson R23: DB cycle 3 = measure (EXPLAIN + ms), lifecycle (drop partitions), serving (resolution router + stitched freshness), and index column order.
+| 24 | R24.1 | back end: API v1→v2 breaking-change check (response vs request) | harder (cycle 3) | ~3 min (1 fix) | 3 | stream_kit.schema_compat (new; direction added) |
+| 24 | R24.2 | back end: idempotency keys under retry storms | harder | ~2 min | 2 | stream_kit.IdempotentIngest (new) |
+| 24 | R24.3 | back end: circuit breaker + jittered backoff vs naive retry | harder | ~2 min | 2 | stream_kit.CircuitBreaker, backoff_delays (new) |
+
+## Round 24 (19 Dec 17:50 UTC) back end cycle 3, harder — solver `code/r24.py`
+**R24.1 (8 pts)** The telemetry API must change: add a quality flag, rename `value`→`val`, send `t` as unix int, make `unit` required, add required `calib_version`. Which changes break the dashboard (reads GET responses) and the partner upload scripts (POST requests)? How do you ship them?
+- Answer ‹V›: direction matters. Responses: rename and type change break; added fields (even always present) are safe. Requests: rename, type change, optional→required, new required field break; optional added field safe. Breaking → `/v2`, keep `/v1` ≥ 1 release with Deprecation/Sunset headers, contract tests for both in CI. Drill fix: first version of the checker ignored direction.
+**R24.2 (8 pts)** Partner scripts retry POST /ingest when ACKs are lost over a flaky link. Guarantee each batch is stored once.
+- Answer ‹V›: Idempotency-Key (deterministic, e.g. file name + checksum), stored with body hash and response in the SAME transaction as the rows; replay returns the stored 201; same key + different body → 422. 278 POSTs for 100 batches → exactly 1000 rows. Keep keys with a TTL (e.g. 7 d).
+**R24.3 (8 pts)** The partner delivery API is down for 5 minutes. Your poller retries every 0.5 s. What's wrong and what do you build?
+- Answer ‹V›: naive polling hits the failing service 600 times in the outage (and every client does it together). Circuit breaker (open after 5 failures, half-open trial every 30 s) → 14 calls, recovery 2 s after the outage ends; plus exponential backoff with full jitter (0.4, 0.8, 0.8, 1.0, 4.1, 6.5 s …) to avoid a thundering herd. Alert on breaker "open" state.
+- Lesson R24: back-end answers at senior level = contracts (versioning), exactly-once effects (idempotency), and failure isolation (breaker, backoff, bulkheads).

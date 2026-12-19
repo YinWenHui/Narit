@@ -26,3 +26,5 @@
 - R20 (19 Dec 16:25 UTC): pipeline_kit DecoderRegistry; sql_kit COMPLETENESS_SQL, RELEASE_GATE_SQL, LINEAGE_SQL. Tested by drills/code/r20.py.
 | 21 | code/gnc_kit.py | ADDED propagate_lunar (J2 + Earth 3rd body), periapsis_alt_series, slew_time_bang_bang, wheel_saturation_time, doppler_profile | r21.py asserts (2-body conserves, Doppler 45–47 kHz, slew formula) |
 | 22 | code/design_kit.py | ADDED availability (series/parallel), erlang_c, workers_for_wait | r22.py asserts |
+- R23 (19 Dec 17:55 UTC): sql_kit pick_resolution (raw/1min/1h/1d), STITCH_SQL. Tested by drills/code/r23.py.
+| 24 | code/stream_kit.py | ADDED schema_compat (direction), IdempotentIngest, CircuitBreaker, backoff_delays | r24.py asserts |
