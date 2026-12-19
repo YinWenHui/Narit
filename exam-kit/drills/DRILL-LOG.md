@@ -388,3 +388,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R31.3 (8 pts)** Convert MATCH track directions to pitch angles relative to the interplanetary magnetic field.
 - Answer ‹V›: v_inertial = q ⊗ v_body ⊗ q*, pitch = acos(v·B/|v||B|). Check: body +x, 90° yaw → inertial +y: pitch 0 to B = +y, 90 to B = +x. Narrow FOV samples a pitch-angle band that moves with attitude → store attitude (per second) with events; frames: body → orbiter → selenocentric/J2000 (SPICE kernels) ‹U›.
 - Lesson R31: spacecraft cycle 3 = geometry the instrument actually sees, sensor fusion tuned from specs, and frames/attitude metadata needed for science products.
+| 32 | R32.1 | architecture: onboard processing vs raw downlink (power + link), quiet vs SEP | harder (cycle 4) | ~2 min | 2 | design_kit.onboard_tradeoff (new) |
+| 32 | R32.2 | architecture: ADR weighted matrix + sensitivity (flip points) | harder | ~2 min | 2 | design_kit.decision_matrix (new) |
+| 32 | R32.3 | architecture: Moon→dashboard latency Monte Carlo P50/P95/P99 | harder | ~2 min | 2 | design_kit.latency_mc (new) |
+
+## Round 32 (19 Dec 18:47 UTC) architecture cycle 4, harder — solver `code/r32.py` (lunar orbit, ~1 trigger/s)
+**R32.1 (8 pts)** 64-byte events, 32 kbit/s link, onboard reduction to 2 % (histograms), compute 0.2 mJ/event, transmit 1 µJ/bit (all assumed). Quiet (1/s) vs SEP (×1000): process onboard or send raw?
+- Answer ‹V computed›: quiet raw 0.5 kbit/s = 1.6 % of link, 0.5 mW → send raw (full science). SEP raw 512 kbit/s = 1600 % of link → must reduce onboard (10 kbit/s, 32 %, ~210 mW). The link, not power, forces the decision → mode switch (MATCH Flux mode is this idea ‹V S10›).
+**R32.2 (8 pts)** Write an ADR choosing the time-series store (TimescaleDB / InfluxDB / Parquet+DuckDB) with a weighted matrix, and show how robust it is.
+- Answer ‹V›: scores 4.50 Parquet+DuckDB, 4.08 Timescale, 3.08 Influx (weights assumed: SQL 3, skills 3, compression 2, event scale 2, cost 1, offline 1). Sensitivity: winner flips to Timescale only if the SQL weight triples → decision is fairly robust; the realistic answer is hybrid (Timescale for live HK/alerts, Parquet+DuckDB for event archive). Record flip points in the ADR.
+**R32.3 (8 pts)** Latency from a particle hit at the Moon to the scientist's dashboard: give P50/P95, not a single number.
+- Answer ‹V MC, inputs assumed›: stages = wait for Earth visibility (20 % of events), light time 1.28 s, station→partner delivery (lognormal, median 30 min), ingest+calibrate (~25 s), refresh (≤ 5 s). Total P50 37 min, P95 134 min, P99 212 min, dominated by partner delivery → promise "P95 < 3 h", and spend effort on the delivery agreement, not on faster code.
+- Lesson R32: senior architecture answers quantify trade-offs (power vs link, robustness of a choice, latency percentiles) and name the dominant term.
+| 33 | R33.1 | DB: WAL vs rollback journal concurrency | harder (cycle 4) | ~3 min | 3 | measured only |
+| 33 | R33.2 | DB: as-of join events→attitude | harder (cycle 4) | ~3 min | 4 | sql_kit.ASOF_SQL (new) |
+| 33 | R33.3 | DB: rolling z-score in SQL | harder (cycle 4) | ~2 min | 3 | sql_kit.ROLLING_Z_SQL (new) |
+
+## Round 33 (19 Dec 18:55 UTC, stream B) database cycle 4 — solver `code/r33.py`
+**R33.1 (8 pts)** The ingest process writes while 3 dashboard users query the same SQLite file. Users see stalls. Fix.
+- Answer ‹V›: 2-s test, writer txn 2000 rows + 20 ms: rollback journal 435 reader queries, p95 30.9 ms; WAL 576 queries (+32 %), p95 15.6 ms; no "database is locked" in either at this load (writer holds RESERVED, readers block only during commit). WAL: readers read the last committed snapshot while the writer appends; still 1 writer at a time → single ingest process + `busy_timeout`. PG: MVCC; for many writers move to PG.
+**R33.2 (10 pts)** Each science event (~1 ev/s) needs the attitude valid at its time (attitude at 1 Hz, 2 % gaps). Write the join.
+- Answer ‹V›: as-of join = latest att.t ≤ e.t (correlated subquery ORDER BY t DESC LIMIT 1; PG `CROSS JOIN LATERAL`; DuckDB `ASOF JOIN`). Without index: 606 events in 1479 ms (scan per event); with INDEX att(t): 86 000 events in 135 ms (×1500 per event). Attitude age p99 1.48 s, max 2.85 s → store age and flag > 2 s (or interpolate quaternions with slerp between neighbours).
+**R33.3 (8 pts)** Compute a rolling 60-sample z-score alarm in the database, not in Python.
+- Answer ‹V›: `AVG(v)`, `AVG(v*v)`, `COUNT(*)` OVER (PARTITION BY channel ORDER BY t ROWS BETWEEN 60 PRECEDING AND 1 PRECEDING) → z = (v − m)/√(m2 − m²); exclude current row, require n = 60. Flags t = 1200 (z 19.0) and 3300 (−20.3), identical to pandas shift(1).rolling(60). 4 ms for 5000 rows. Caveat: m2 − m² loses precision for large offsets → subtract a channel baseline first.
+- Lesson R33: DB cycle 4 = concurrency mode, time-alignment joins with the right index, and analytics pushed into SQL window functions (with numerical caveats).

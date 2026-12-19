@@ -89,3 +89,9 @@ R30.3 L1 Parquet: 360 small pass files vs day partitions, pruning 67 -> 4 ms
 R31.1 Moon disk 63.7 deg at 200 km blocks 28 % of sky; bottom telescope cone (33 deg) sees only Moon (albedo)
 R31.2 1-axis gyro + star tracker Kalman [angle, bias], 1 deg/h bias, 10-min ST outage, Q tuning
 R31.3 particle direction body→inertial with quaternion → pitch angle to IMF, attitude-dependent band
+R32.1 onboard vs raw: quiet 1.6 % link send raw, SEP 1600 % link → onboard histograms
+R32.2 ADR weighted matrix TSDB/Influx/Parquet+DuckDB with weight-flip sensitivity
+R32.3 Moon→dashboard latency Monte Carlo P50 37 / P95 134 min, partner delivery dominates
+R33.1 SQLite rollback journal vs WAL: 1 writer + 3 dashboard readers, throughput + p95 latency
+R33.2 as-of join events → latest 1 Hz attitude (correlated subquery / LATERAL / DuckDB ASOF), index, age flag
+R33.3 rolling 60-row z-score with SQL window functions == pandas shift+rolling
