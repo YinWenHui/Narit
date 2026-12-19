@@ -1,6 +1,6 @@
 # Technical follow-up chains (diagram-first)
 
-Legend: ✅ source-checked · 🟡 general knowledge / proposal
+Legend: ✅ source-checked · 🟡 general knowledge / proposal. Sources: [SOURCES.md](SOURCES.md)
 
 ### T1 "ถ้าจะใส่ AI บนยาน จะทำให้ปลอดภัยยังไง"
 
@@ -8,8 +8,8 @@ Legend: ✅ source-checked · 🟡 general knowledge / proposal
 flowchart TB
   Q["Onboard AI ปลอดภัยไหม"] --> L1["ชั้นล่างสุด: rule + limit check + watchdog + safe mode 🟡<br/>AI แค่เสนอ rule override ได้เสมอ"]
   L1 --> L2["Cross-check sensor ห้ามทิ้งเงียบ<br/>บทเรียน HAKUTO-R M1 2023 ✅"]
-  L2 --> L3["Time budget ตายตัว<br/>CogniSAT-6 loop < 90 s ✅"]
-  L3 --> L4["Patch ได้ระหว่างบิน<br/>IM-1 แก้ซอฟต์แวร์จนลงจอดได้ ✅"]
+  L2 --> L3["Time budget ตายตัว<br/>CogniSAT-6 look-ahead → ถ่ายใหม่ 60–90 s ✅ JPL"]
+  L3 --> L4["เช็ก remove-before-flight + degrade ได้<br/>IM-1: สวิตช์ laser ลืมปลด, patch NDL ไม่สำเร็จ<br/>ลงด้วย IMU + optical nav แล้วล้ม ✅ NASA NTRS"]
   L4 --> L5["MATCH ตอนนี้: SW วิเคราะห์ offline บนพื้นดิน ✅ ASR<br/>onboard = future work → เสนอแบบเป็นขั้น 🟡"]
 ```
 

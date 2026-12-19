@@ -5,3 +5,4 @@
 - `space-ai-patterns.md`: 10 space-AI design patterns, AI model catalog, sim/UX tools (dense LLM-wiki format)
 
 Legend: ✅ checked vs a source · 🟡 general knowledge or proposal · 🔶/❓ unverified. Personal answers are not kept in this public repo.
+Source IDs resolve in [SOURCES.md](SOURCES.md).
