@@ -38,3 +38,5 @@
 | 32 | code/design_kit.py | ADDED onboard_tradeoff, decision_matrix (flip points), latency_mc | r32.py asserts |
 - R33 (19 Dec 19:05 UTC): sql_kit ASOF_SQL (+PG/DuckDB notes), ROLLING_Z_SQL. Tested by drills/code/r33.py.
 | 34 | code/stream_kit.py | ADDED AlertStore (optimistic concurrency), Outbox (transactional outbox + relay), EMBARGO_SQL | r34.py asserts |
+- R35 (19 Dec 19:20 UTC): fe_kit.js lambertBin, fluxMap, visibleRows, toLab, minDeltaE (Machado CVD). Tested by drills/code/r35_test.js.
+| 36 | code/ai_edge_kit.py | ADDED gain_from_peak, active_learning, bootstrap_ci | r36.py asserts |

@@ -125,3 +125,53 @@ def bocpd_poisson(counts, hazard=1/1000, a0=1.0, b0=1.0, rmax=600):
         a = np.r_[a0, a + x][:rmax + 1]; b = np.r_[b0, b + 1][:rmax + 1]; R = np.zeros(rmax + 1); R[:len(newR)] = newR
         rl[t] = int(np.argmax(newR)); p_cp[t] = newR[:10].sum()
     return p_cp, rl
+
+
+# ---- R36: sim-to-flight shift, active learning, small-label CI ----
+def gain_from_peak(x_ref, x_flight, bins=200, lo=None, hi=None):
+    """Estimate multiplicative gain flight/ref from the mode of a reference
+    population (e.g. MIP electrons). Returns gain. Uses log-space histogram mode."""
+    lx, lf = np.log(np.asarray(x_ref)), np.log(np.asarray(x_flight))
+    lo = min(lx.min(), lf.min()) if lo is None else lo
+    hi = max(lx.max(), lf.max()) if hi is None else hi
+    def mode(v):
+        h, e = np.histogram(v, bins=bins, range=(lo, hi))
+        k = np.convolve(h, np.ones(5) / 5, 'same').argmax()
+        m0 = 0.5 * (e[k] + e[k + 1])          # coarse mode, then robust refine
+        w = v[(v > m0 - 0.4) & (v < m0 + 0.4) & (v >= lo) & (v <= hi)]
+        return float(np.median(w))
+    return float(np.exp(mode(lf) - mode(lx)))
+
+
+def active_learning(X, y, fit_predict_proba, budget, strategy='margin', n0=10, step=5,
+                    seed=0, X_test=None, y_test=None, score=None):
+    """Pool-based active learning. fit_predict_proba(Xl, yl, Xq) -> proba (n, C).
+    strategy 'random' | 'margin' (smallest top1-top2). Returns list of (n_labels, score)."""
+    rng = np.random.default_rng(seed)
+    idx = list(rng.choice(len(X), n0, replace=False))
+    hist = []
+    while True:
+        if score is not None:
+            hist.append((len(idx), score(fit_predict_proba, X[idx], y[idx], X_test, y_test)))
+        if len(idx) >= budget:
+            return hist
+        pool = np.setdiff1d(np.arange(len(X)), idx)
+        if strategy == 'random' or len(set(y[idx])) < 2:
+            pick = rng.choice(pool, step, replace=False)
+        else:
+            P = np.sort(fit_predict_proba(X[idx], y[idx], X[pool]), axis=1)
+            margin = P[:, -1] - P[:, -2] if P.shape[1] > 1 else -P[:, -1]
+            pick = pool[np.argsort(margin)[:step]]
+        idx += list(pick)
+
+
+def bootstrap_ci(y, s, thr, metric='recall', n=2000, alpha=0.05, seed=0):
+    """Bootstrap CI of recall/precision at a fixed threshold. Few positives -> wide CI."""
+    rng = np.random.default_rng(seed); y = np.asarray(y); s = np.asarray(s)
+    def m(yy, ss):
+        p = ss >= thr; tp = (p & (yy == 1)).sum()
+        d = (yy == 1).sum() if metric == 'recall' else p.sum()
+        return tp / d if d else np.nan
+    v = np.array([m(y[i], s[i]) for i in (rng.integers(0, len(y), len(y)) for _ in range(n))])
+    v = v[~np.isnan(v)]
+    return m(y, s), float(np.quantile(v, alpha / 2)), float(np.quantile(v, 1 - alpha / 2))

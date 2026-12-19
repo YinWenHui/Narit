@@ -424,3 +424,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R34.3 (6 pts)** NARIT team sees everything; the partner sees products flagged for sharing; the public sees L2+ products 12 months after the data end (assumed policy). Implement and test.
 - Answer ‹V›: one policy query/view (`EMBARGO_SQL`; PostgreSQL row-level security in production): team [1–5], partner [2, 3], public [2, 4] on 2026-12-20. Enforce in DB or one API layer, role from the auth token (never a client parameter), log access. Real data policy for MATCH unknown ‹U›.
 - Lesson R34: multi-user back ends fail on concurrency (lost updates), dual writes, and authorization. Name the pattern + show the failing case.
+| 35 | R35.1 | front end: exposure-corrected sky map | harder (cycle 4) | ~5 min (1 grid fix) | 4 | fe_kit.js lambertBin/fluxMap (new) |
+| 35 | R35.2 | front end: virtualised 1 M-row table | harder (cycle 4) | ~1 min | 2 | fe_kit.js visibleRows (new) |
+| 35 | R35.3 | front end: colour-blind palette check | harder (cycle 4) | ~2 min | 3 | fe_kit.js toLab/minDeltaE (new) |
+
+## Round 35 (19 Dec 19:09 UTC, stream B) front end cycle 4 — `code/fe_kit.js`, test `code/r35_test.js` (node)
+**R35.1 (12 pts)** Show where MATCH particles come from (instrument frame) on a live map. The raw count map is brightest at the centre even for an isotropic sky. Fix it.
+- Answer ‹V›: equal-area Lambert azimuthal bins (no polar distortion), exposure (acceptance × time) per cell by Monte Carlo, flux = counts/exposure with Poisson error, hide cells with < 100 counts or no exposure. Test (32×32 grid, 25° FOV, toy acceptance): raw counts vary x96 across cells with >100 counts (acceptance), exposure-corrected flux: 65 cells, mean 0.502, chi2/cell 0.84 (≈1 = flat). Without exposure correction every map shows the acceptance, not the sky. For the 1 ev/s quiet rate, integrate hours–days per map.
+**R35.2 (6 pts)** The event table must scroll through 1 M events without freezing the browser.
+- Answer ‹V›: virtualise: render only rows in view + 5 overscan (37 DOM rows at row 12345), top/bottom padding keep scrollbar height = 1 M × 24 px; data paged from the API with keyset pagination (R3.3). (Browsers cap element height ~16–33 M px → for > 1 M rows scale the scrollbar.)
+**R35.3 (6 pts)** Check that alarm colours are distinguishable for colour-blind operators.
+- Answer ‹V›: simulate deuteranopia/protanopia (Machado 2009 matrices, linear RGB) → CIELAB → min pairwise ΔE76: red/green/yellow 66.5 normal but 11.4 deutan (fails); Okabe-Ito vermillion/blue/yellow/black 61.9 / 33.6 / 49.8 (passes). Plus redundant shape + text (R4.3).
+- Lesson R35: front-end cycle 4 = correct science display (exposure, equal-area), scale (virtualisation), and verified accessibility, not just looks.
+
+## Round 36 (stream A, 19 Dec 19:16 UTC) — AI algorithms, cycle 4 (harder)
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 36 | R36.1 | sim-to-flight domain shift, dE-E particle ID, gain -20 % | harder (cycle 4) | ~3 min (1 gain-estimator fix) | 4 | ai_edge_kit.gain_from_peak (new) |
+| 36 | R36.2 | active learning, 60-label budget, rare alpha 2 % | harder | ~2 min | 3 | ai_edge_kit.active_learning (new) |
+| 36 | R36.3 | 8 labelled anomalies: recall CI | harder | ~1 min | 3 | ai_edge_kit.bootstrap_ci (new) + scipy beta |
+
+- R36.1: overall accuracy hides it (0.98 raw) but rare-class alpha F1 drops to 0.76; gain from MIP electron dE peak on UNLABELLED flight data = 0.800, fixed alpha F1 0.99. Fix: histogram-mode alone gave 0.762 (bin granularity) → coarse mode + median in ±0.4 log window.
+- R36.2: random sampling usually never labels an alpha (macro-F1 0.66 = alpha F1 0); margin sampling finds it (0.73 mean). Exam line: rare class → uncertainty/margin sampling or stratify by a physics cut.
+- R36.3: 2/8 detected; bootstrap [0,0.60] vs Clopper-Pearson [0.03,0.65] → "8 anomalies cannot validate recall"; 0 misses in 29 needed to claim ≥0.9 at 95 %.
+- Synthetic shapes ‹U›, not MATCH numbers.

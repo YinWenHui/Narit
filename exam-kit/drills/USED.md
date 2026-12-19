@@ -98,3 +98,9 @@ R33.3 rolling 60-row z-score with SQL window functions == pandas shift+rolling
 R34.1 lost update two operators, version/ETag If-Match 412, merge
 R34.2 transactional outbox crash before commit / after publish, consumer dedupe 6->5
 R34.3 role + 12-month embargo policy SQL team/partner/public (RLS idea)
+R35.1 sky map of track directions: equal-area Lambert bins + exposure correction, isotropic → flat chi2
+R35.2 virtualised table 1 M events: visible rows + overscan + padding
+R35.3 alarm palette under deutan/protan (Machado CVD → Lab ΔE): red/green fails, Okabe-Ito passes
+R36.1 sim-to-flight shift: dE-E particle ID trained on sim, flight gain -20 % + noise; alpha F1 0.76 -> 0.99 after MIP-peak gain fix (unlabelled)
+R36.2 active learning 60 labels, rare alpha 2 %: margin sampling macro-F1 0.73 vs random 0.66 (random misses alpha)
+R36.3 8 labelled anomalies, IsolationForest at 1 % FA: recall 2/8, bootstrap [0,0.60], Clopper-Pearson [0.03,0.65]; 29 needed for 0.9 claim

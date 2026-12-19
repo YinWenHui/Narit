@@ -57,6 +57,40 @@
     }
     ack(channel, rule) { const r = this.rows.get(channel + '|' + rule); if (r) r.acked = true; }
   }
-  const api = { poissonCI, adaptiveRate, lttb, AlarmView };
+
+  // ---------------------------------------------------------------- drill R35 helpers
+  // Equal-area sky binning (Lambert azimuthal, one hemisphere) + exposure-corrected flux map.
+  function lambertBin(dx, dy, dz, n) {          // unit vector with dz<0 (moving downward through top) -> cell index
+    const k = Math.sqrt(2 / (1 - dz)), X = k * dx / Math.SQRT2, Y = k * dy / Math.SQRT2;   // disk radius 1
+    const i = Math.min(n - 1, Math.floor((X + 1) / 2 * n)), j = Math.min(n - 1, Math.floor((Y + 1) / 2 * n));
+    return j * n + i;
+  }
+  function fluxMap(counts, exposure, minExp = 1e-9) {   // counts/exposure with Poisson error; NaN where unexposed
+    return counts.map((c, i) => exposure[i] > minExp ? { f: c / exposure[i], e: Math.sqrt(Math.max(c, 1)) / exposure[i] } : { f: NaN, e: NaN });
+  }
+  // Virtualised table: which rows to render for a scroll position (fixed row height), with overscan.
+  function visibleRows(scrollTop, viewportH, rowH, total, overscan = 5) {
+    const first = Math.max(0, Math.floor(scrollTop / rowH) - overscan);
+    const last = Math.min(total - 1, Math.ceil((scrollTop + viewportH) / rowH) + overscan);
+    return { first, last, padTop: first * rowH, padBottom: (total - 1 - last) * rowH };
+  }
+  // Colour-blind check: sRGB -> CVD simulation (Machado 2009, severity 1) -> CIELAB delta E 2000-lite (76).
+  const CVD = { deutan: [[0.367322, 0.860646, -0.227968], [0.280085, 0.672501, 0.047413], [-0.011820, 0.042940, 0.968881]],
+                protan: [[0.152286, 1.052583, -0.204868], [0.114503, 0.786281, 0.099216], [-0.003882, -0.048116, 1.051998]] };
+  const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  function toLab([r, g, b], cvd) {
+    let v = [lin(r), lin(g), lin(b)];
+    if (cvd) { const M = CVD[cvd]; v = M.map(row => Math.min(1, Math.max(0, row[0] * v[0] + row[1] * v[1] + row[2] * v[2]))); }
+    const X = (0.4124 * v[0] + 0.3576 * v[1] + 0.1805 * v[2]) / 0.95047, Y = 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2],
+          Z = (0.0193 * v[0] + 0.1192 * v[1] + 0.9505 * v[2]) / 1.08883;
+    const f = t => t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116;
+    return [116 * f(Y) - 16, 500 * (f(X) - f(Y)), 200 * (f(Y) - f(Z))];
+  }
+  function minDeltaE(colors, cvd) {             // smallest pairwise distance in a palette as seen with a CVD
+    let m = Infinity; const L = colors.map(c => toLab(c, cvd));
+    for (let i = 0; i < L.length; i++) for (let j = i + 1; j < L.length; j++) m = Math.min(m, Math.hypot(L[i][0] - L[j][0], L[i][1] - L[j][1], L[i][2] - L[j][2]));
+    return m;
+  }
+  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE };
   if (typeof module !== 'undefined') module.exports = api; else root.feKit = api;
 })(this);
