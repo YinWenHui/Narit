@@ -101,10 +101,14 @@ LIMITS = {"temp_C": (-20, 50), "bus_V": (27.0, 29.0)}
 def ingest(stream: bytes, db: sqlite3.Connection, calib=(0.0025, 0.02)):
     db.executescript(SCHEMA)
     db.execute("INSERT OR REPLACE INTO calib VALUES (1, ?, ?, 0, 'alpha Am-241/Pu-239 linear')", calib)
-    last = {}; stats = dict(packets=0, crc_bad=0, gaps=0)
+    last = {}; seen = set(); stats = dict(packets=0, crc_bad=0, gaps=0, duplicates=0)
     for pkt in split_stream(stream):
         h = parse_header(pkt); body = pkt[6:6 + h["data_len"]]; data, crc = body[:-2], struct.unpack(">H", body[-2:])[0]
         ok = crc16_ccitt(data) == crc; stats["packets"] += 1; stats["crc_bad"] += (not ok)
+        key = (h["apid"], h["seq_count"], bytes(body))
+        if ok and key in seen:                                 # replay / second-station copy: skip (Codex review PR 5)
+            stats["duplicates"] = stats.get("duplicates", 0) + 1; continue
+        if ok: seen.add(key)
         exp = (last.get(h["apid"], h["seq_count"] - 1) + 1) & 0x3FFF; gap = (h["seq_count"] - exp) & 0x3FFF
         stats["gaps"] += gap; last[h["apid"]] = h["seq_count"]
         t = struct.unpack(">I", data[:4])[0] if len(data) >= 4 else None
@@ -295,7 +299,8 @@ def packets_to_frames(packets, data_len=64, vcid=0):
 def frames_to_packets(frames, keep_idle=False):
     """Extract packets from frames of ONE virtual channel. On a frame-count gap the partial packet is discarded and
     extraction resynchronises at the next frame's FHP (never guess across a lost frame). Returns (packets, stats)."""
-    out, buf, exp, sync = [], b"", None, True; st = dict(frames=0, frame_gaps=0, dropped_bytes=0, idle=0)
+    out, buf, exp, sync = [], b"", None, False; st = dict(frames=0, frame_gaps=0, dropped_bytes=0, idle=0)
+    # start UNsynchronised: the first frame may begin mid-packet, so acquire at its FHP like after a gap (Codex review PR 6)
     for f in frames:
         st['frames'] += 1
         if exp is not None and f['vcfc'] != exp:
