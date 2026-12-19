@@ -553,3 +553,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R45.3 (8 pts)** Users pan a 1-year 1 Hz plot. Cache data chunks in the browser without unbounded memory.
 - Answer ‹V›: LRU Map (insertion order = recency) of 1-h tiles (14.4 kB each), evict while bytes > budget; prefetch ±1 neighbour on miss. Panning test (2000 steps, mostly forward): 20-tile budget hit 39.5 % → 69.8 % with prefetch; 3-tile budget 7.9 % (too small). Persist across reloads with IndexedDB (R17.2), invalidate by calib version (R13.2).
 - Lesson R45: front end cycle 5 = correct time display, message architecture under burst, and bounded caches measured by hit rate.
+
+## Round 46 (stream A, 19 Dec 20:26 UTC) — AI algorithms, cycle 5 (harder) — solver `code/r46.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 46 | R46.1 | calibrated SEP-onset alert + cost threshold | harder (cycle 5) | ~2 min | 4 | ai_edge_kit.ece/cost_threshold/expected_cost (new) |
+| 46 | R46.2 | leakage across windows of one SEP event | harder | ~3 min (1 data fix) | 3 | sklearn GroupKFold |
+| 46 | R46.3 | distil teacher into FPGA-size tree | harder | ~3 min (1 method fix) | 4 | ai_edge_kit.distill (new, soft=True) |
+
+- R46.1: threshold p > C_fp/(C_fp+C_fn) is only optimal on CALIBRATED probabilities. Naive Bayes on correlated features ECE 0.035 → isotonic 0.003; p>0.5 cost 1.61/window vs Bayes 0.0196 → 0.49 (empirical best 0.019 = theory).
+- R46.2: event-level fingerprint (spectral index, peak energy) shared by 50 windows: random KFold 0.99, GroupKFold by event 0.51 = chance. Split by event (or by time with a gap), never by window. First version's fingerprint was too weak (0.72) → 2 features, less noise.
+- R46.3: hard-label distillation was worse than training on 400 labels at F1 (teacher predicts 0 almost everywhere, rare class) → regress the teacher's probability (soft) on 50 k unlabelled windows: PR-AUC 0.37 vs 0.16 (400 labels), 32 leaves → LUT / tree_to_rules. Synthetic ‹U›.
+| 47 | R47.1 | coding: CCSDS randomizer LFSR | harder (cycle 5) | ~2 min | 3 | onboard_kit.ccsds_pn (new) |
+| 47 | R47.2 | coding: adaptive Rice compression | harder (cycle 5) | ~3 min | 4 | onboard_kit.rice_encode/rice_decode (new) |
+| 47 | R47.3 | coding: Q15 fixed-point IIR | harder (cycle 5) | ~2 min | 3 | onboard_kit.q15_iir_lowpass/q15_iir_naive (new) |
+
+## Round 47 (19 Dec 20:33 UTC, stream B) coding cycle 5 — solver `code/r47.py`
+**R47.1 (8 pts)** Implement the CCSDS TM pseudo-randomizer and explain why the downlink uses it.
+- Answer ‹V›: Fibonacci LFSR h(x) = x⁸+x⁷+x⁵+x³+1, seed all ones, output MSB-first → ff 48 0e c0 9a 0d 70 bc… (matches CCSDS 131.0), period 255 bytes; XOR after the ASM both ways (derandomized == original). Why: long runs of 0/1 (an all-zero frame = 2048-bit run) break the receiver's bit synchroniser; randomized → max run 7 bits.
+**R47.2 (10 pts)** Compress 12-bit HK samples losslessly for a tight link. Compare with zlib.
+- Answer ‹V›: predictor = delta from previous sample, zig-zag map signed → unsigned, adaptive Rice per 16-sample block (4-bit k + unary quotient + k-bit remainder) → 16 047 bits = 3.92 bit/sample, ×4.08 vs 16-bit raw; zlib on raw ×1.82, zlib on deltas ×3.05; decode exact. Rice is tiny, streaming, error-contained per packet (CCSDS 121.0 family).
+**R47.3 (10 pts)** An onboard baseline tracker y += α(x − y) with α = 0.001 in Q15 never reaches the new baseline. Why, fix.
+- Answer ‹V›: α_Q15 = 33; naive Q15 state truncates α(x−y) to 0 when |x−y| < 2¹⁵/33 ≈ 992 LSB → stuck at 8 instead of 1000 (dead band). Fix: 32-bit accumulator with 15 extra fraction bits + rounding (+ saturation) → 1000, same as float. Check every fixed-point filter for dead band / limit cycles with a step test.
+- Lesson R47: cycle-5 coding = standard bit-level algorithms verified against known vectors, entropy coding vs generic compressors, and fixed-point numerics traps.

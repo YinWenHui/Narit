@@ -131,3 +131,9 @@ R44.3 SQLite lease job queue (UPDATE..RETURNING / SKIP LOCKED): crash → re-lea
 R45.1 nice time-axis ticks 45 s..2 y, UTC vs Bangkok +7, label format by step, calendar caveat
 R45.2 worker→main at SEP rate: per-event postMessage 549 k ev/s vs batched transferable 6 M ev/s
 R45.3 LRU tile cache with byte budget + neighbour prefetch while panning: hit 39.5 → 69.8 %
+R46.1 SEP-onset alert: NB overconfident ECE 0.035 → isotonic 0.003; Bayes threshold c_fp/(c_fp+c_fn)=0.0196 cuts cost/window 1.61 → 0.49
+R46.2 grouped leakage: windows of the same SEP event in train+test, KFold 0.99 vs GroupKFold by event 0.51
+R46.3 distil GBM teacher → depth-5 tree for FPGA: 400 labels PR-AUC 0.16, hard teacher labels 0.27, soft teacher prob 0.37 (teacher 0.43)
+R47.1 CCSDS pseudo-randomizer LFSR x^8+x^7+x^5+x^3+1: ff 48 0e c0…, period 255, max 0-run 2048 → 7 bits
+R47.2 adaptive Rice coding of HK deltas (zig-zag, per-block k) x4.08 vs zlib deltas x3.05, lossless
+R47.3 Q15 IIR baseline: naive Q15 state dead band (stuck at 8 of 1000) vs extended accumulator exact

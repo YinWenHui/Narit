@@ -134,3 +134,55 @@ class CountMinTopK:
             mn = min(self.top, key=self.top.get)
             if est > self.top[mn]: del self.top[mn]; self.top[x] = est
     def items(self): return sorted(self.top.items(), key=lambda kv: -kv[1])
+
+
+# ---------------------------------------------------------------- drill R47 helpers
+def ccsds_pn(n_bytes):
+    """CCSDS TM pseudo-randomizer sequence, h(x) = x^8 + x^7 + x^5 + x^3 + 1, all-ones seed, period 255 bytes
+    (CCSDS 131.0-B). Randomize/derandomize = XOR the frame (after the ASM) with this sequence."""
+    reg = [1] * 8; out = bytearray()
+    for _ in range(n_bytes):
+        b = 0
+        for _ in range(8):
+            bit = reg[0]; b = (b << 1) | bit
+            fb = reg[0] ^ reg[3] ^ reg[5] ^ reg[7]; reg = reg[1:] + [fb]
+        out.append(b)
+    return bytes(out)
+
+def rice_encode(vals, block=16):
+    """Adaptive Rice coding (CCSDS 121.0 idea) of signed residuals: zig-zag map, per block choose k minimising bits,
+    write 4-bit k + unary(q) + k-bit remainder. Returns (bitstring, n_bits)."""
+    z = [((v << 1) if v >= 0 else ((-v << 1) - 1)) for v in (int(x) for x in vals)]
+    bits = []
+    for i in range(0, len(z), block):
+        blk = z[i:i + block]
+        k = min(range(15), key=lambda k: sum((v >> k) + 1 + k for v in blk))
+        bits.append(format(k, '04b'))
+        for v in blk: bits.append('1' * (v >> k) + '0' + (format(v & ((1 << k) - 1), f'0{k}b') if k else ''))
+    s = ''.join(bits); return s, len(s)
+
+def rice_decode(s, n, block=16):
+    out, p = [], 0
+    while len(out) < n:
+        k = int(s[p:p + 4], 2); p += 4
+        for _ in range(min(block, n - len(out))):
+            q = 0
+            while s[p] == '1': q += 1; p += 1
+            p += 1; r = int(s[p:p + k], 2) if k else 0; p += k; v = (q << k) | r
+            out.append(v >> 1 if v % 2 == 0 else -((v + 1) >> 1))
+    return out
+
+def q15_iir_lowpass(x_q15, alpha_q15):
+    """y[n] = y[n-1] + alpha*(x[n] - y[n-1]) in Q15 integer arithmetic with rounding + saturation (onboard baseline).
+    Keep a 32-bit accumulator with 15 extra fraction bits (y_acc) -> no dead band / limit cycle."""
+    acc = int(x_q15[0]) << 15; out = []
+    for x in x_q15:
+        acc += alpha_q15 * ((int(x) << 15) - acc) >> 15
+        y = (acc + (1 << 14)) >> 15; out.append(max(-32768, min(32767, y)))
+    return np.array(out)
+
+def q15_iir_naive(x_q15, alpha_q15):
+    """Same filter but state kept in Q15 only (truncate each step) -> dead band: stops (|x-y|*alpha < 2^15)."""
+    y = int(x_q15[0]); out = []
+    for x in x_q15: y = y + ((alpha_q15 * (int(x) - y)) >> 15); out.append(y)
+    return np.array(out)
