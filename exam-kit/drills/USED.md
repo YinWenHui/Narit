@@ -180,3 +180,9 @@ R61.1 attitude knowledge budget (bias linear + random RSS): 0.15° 3σ vs worst-
 R61.2 detector radiator 4 W at −20 °C, 200 km: view factor to Moon 0.80; zenith 203 cm², nadir on day side impossible (plate → 117 °C)
 R61.3 OD: 5 m SMA error → along-track 1.6 km (1.0 s) after 3 days (ds = 1.5 n da t); mascon mismodelling dominates ‹U›
 - R62.1 DR restore order + critical path (data centre lost) | R62.2 SLO burn-rate alerting (freshness) | R62.3 end-to-end time uncertainty budget Moon->UTC
+R63.1 weekly p95 latency: avg of hourly p95 219 s (wrong, nights over-weighted) vs merged log-histogram rollup 112 s vs true 111 s (SQL window cumsum)
+R63.2 skewed mode (95 % OBS): planner uses idx_mode 26 ms until ANALYZE (sqlite_stat1) → idx_t 0.08 ms
+R63.3 weekly distinct active strips: sum of daily COUNT DISTINCT 2100 (wrong) vs OR of daily 2048-bit bitsets 1377 = true
+R64.1 M/M/c (Erlang C) sizing of event-query API: 30 req/s x 80 ms, naive c=3 p99 wait 556 ms, need c=5 (p99 75 ms, sim 76 ms); 2x burst p99 1.8 s
+R64.2 hedged archive reads: p99 451 ms (3 % stragglers) -> hedge at p95 60 ms for 4.9 % extra load; hedge at 10 ms = +99 % load
+R64.3 lost update on calibration row (last-write-wins) vs optimistic concurrency version/ETag CAS -> 412 + re-read retry

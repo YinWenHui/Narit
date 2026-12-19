@@ -250,3 +250,254 @@ class TcVerifier:
             if c['tries'] > self.mr: c['state'] = 'FAILED'; continue
             c['tries'] += 1; c['t'] = now; c['state'] = 'SENT'; self.send(i, c['cmd'])
     def states(self): return {i: (c['state'], c['tries']) for i, c in self.tc.items()}
+
+# ---- added drill round 24 (19 Dec): API contracts, idempotency keys, resilient client ----
+def schema_compat(old, new, direction='response'):
+    """old/new: dict field -> (type, required bool). Returns BREAKING changes for existing clients.
+    direction='response' (server -> client, e.g. GET /telemetry): breaking = field removed/renamed or type changed;
+      adding fields (even always-present ones) is safe, clients ignore unknown fields.
+    direction='request' (client -> server, e.g. POST /ingest): breaking = new required field, optional -> required,
+      type changed; removing a field is safe only if the server ignores unknown fields (say so)."""
+    br = []
+    for f, (t, req) in old.items():
+        if f not in new:
+            if direction == 'response': br.append(f'removed/renamed {f}')
+        elif new[f][0] != t: br.append(f'type change {f}: {t}->{new[f][0]}')
+        elif direction == 'request' and new[f][1] and not req: br.append(f'now required {f}')
+    if direction == 'request':
+        br += [f'new REQUIRED field {f}' for f, (t, req) in new.items() if f not in old and req]
+    return br
+
+class IdempotentIngest:
+    """POST /ingest with Idempotency-Key header. Same key + same body -> same stored response (no second insert);
+    same key + DIFFERENT body -> 422 (client bug). Key + rows written in ONE transaction."""
+    def __init__(self, con):
+        import sqlite3; self.con = con
+        con.executescript("""CREATE TABLE IF NOT EXISTS idem(key TEXT PRIMARY KEY, body_hash TEXT, status INT, resp TEXT, t REAL);
+                             CREATE TABLE IF NOT EXISTS hk(channel TEXT, t REAL, value REAL);""")
+    def post(self, key, rows):
+        import hashlib, json
+        h = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()
+        with self.con:
+            r = self.con.execute('SELECT body_hash, status, resp FROM idem WHERE key=?', (key,)).fetchone()
+            if r: return (r[1], r[2]) if r[0] == h else (422, 'key reused with different body')
+            self.con.executemany('INSERT INTO hk VALUES(?,?,?)', rows)
+            resp = json.dumps({'inserted': len(rows)})
+            self.con.execute('INSERT INTO idem VALUES(?,?,?,?,strftime("%s","now"))', (key, h, 201, resp))
+        return 201, resp
+
+class CircuitBreaker:
+    """closed -> (fail_threshold consecutive failures) -> open (fail fast) -> after reset_s -> half-open (1 trial) -> closed/open."""
+    def __init__(self, fail_threshold=5, reset_s=30.0):
+        self.th, self.reset, self.state, self.fails, self.opened = fail_threshold, reset_s, 'closed', 0, None
+    def call(self, fn, now):
+        if self.state == 'open':
+            if now - self.opened < self.reset: return 'fast-fail'
+            self.state = 'half-open'
+        ok = fn(now)
+        if ok: self.state, self.fails = 'closed', 0; return 'ok'
+        self.fails += 1
+        if self.state == 'half-open' or self.fails >= self.th: self.state, self.opened = 'open', now
+        return 'fail'
+
+def backoff_delays(n, base=0.5, cap=60.0, seed=0):
+    """Exponential backoff with full jitter: delay_k = U(0, min(cap, base*2^k))."""
+    import random; r = random.Random(seed); return [r.uniform(0, min(cap, base * 2 ** k)) for k in range(n)]
+
+# ---- added drill round 34 (20 Dec): optimistic concurrency, transactional outbox, embargo/role access ----
+class AlertStore:
+    """Alerts with a version column (ETag). update(id, expected_version, **fields) succeeds only if nobody changed it since
+    the client read it (HTTP If-Match -> 412 Precondition Failed otherwise). Prevents lost updates between operators."""
+    def __init__(self, con):
+        self.con = con; con.execute('CREATE TABLE IF NOT EXISTS alert(id INTEGER PRIMARY KEY, state TEXT, note TEXT, ver INT DEFAULT 1)')
+    def get(self, i): return self.con.execute('SELECT id, state, note, ver FROM alert WHERE id=?', (i,)).fetchone()
+    def update(self, i, expected_ver, **f):
+        sets = ', '.join(f'{k}=?' for k in f)
+        with self.con:
+            cur = self.con.execute(f'UPDATE alert SET {sets}, ver=ver+1 WHERE id=? AND ver=?', (*f.values(), i, expected_ver))
+        return 200 if cur.rowcount == 1 else 412
+
+class Outbox:
+    """Transactional outbox: write the alert row AND an outbox message in ONE transaction; a relay publishes outbox rows
+    later and marks them sent. Crash between publish and mark -> re-publish (at-least-once) -> consumer dedupes by msg id."""
+    def __init__(self, con):
+        self.con = con
+        con.executescript("""CREATE TABLE IF NOT EXISTS alert2(id INTEGER PRIMARY KEY, ch TEXT, v REAL);
+          CREATE TABLE IF NOT EXISTS outbox(msg_id INTEGER PRIMARY KEY, payload TEXT, sent INT DEFAULT 0);""")
+    def raise_alert(self, ch, v, crash_before_commit=False):
+        import json
+        with self.con:
+            cur = self.con.execute('INSERT INTO alert2(ch, v) VALUES(?,?)', (ch, v))
+            self.con.execute('INSERT INTO outbox(payload) VALUES(?)', (json.dumps({'alert_id': cur.lastrowid, 'ch': ch, 'v': v}),))
+            if crash_before_commit: raise RuntimeError('crash')
+    def relay(self, publish, crash_after_publish_at=None):
+        rows = self.con.execute('SELECT msg_id, payload FROM outbox WHERE sent=0 ORDER BY msg_id').fetchall()
+        for k, (mid, p) in enumerate(rows):
+            publish(mid, p)
+            if crash_after_publish_at is not None and k == crash_after_publish_at: raise RuntimeError('relay crash')
+            with self.con: self.con.execute('UPDATE outbox SET sent=1 WHERE msg_id=?', (mid,))
+
+EMBARGO_SQL = """
+-- role-based, time-embargoed view of L2 products (row-level security idea; in PostgreSQL use RLS policies)
+SELECT p.* FROM product p
+WHERE :role = 'narit_team'
+   OR (:role = 'partner' AND p.partner_share = 1)
+   OR (:role = 'public' AND p.level >= 2 AND julianday(:now) - julianday(p.t_end) >= :embargo_days)"""
+
+
+# ---- R44: single-flight cache, slow-consumer fan-out, lease job queue ----
+import threading as _th, collections as _co, time as _time
+
+class SingleFlightCache:
+    """TTL cache; on miss/expiry only ONE caller computes, others wait (single-flight).
+    stale_while_revalidate=True: after expiry serve old value and refresh in background."""
+    def __init__(self, fn, ttl, swr=False):
+        self.fn, self.ttl, self.swr = fn, ttl, swr
+        self.val, self.t, self.calls = None, -1e18, 0
+        self.lock, self.busy = _th.Lock(), None
+    def _compute(self):
+        v = self.fn(); self.calls += 1
+        with self.lock: self.val, self.t, ev, self.busy = v, _time.monotonic(), self.busy, None
+        ev.set()
+    def get(self):
+        with self.lock:
+            fresh = _time.monotonic() - self.t < self.ttl
+            if fresh: return self.val
+            have_old = self.val is not None
+            if self.busy is None:
+                self.busy = _th.Event(); ev = self.busy; mine = True
+            else:
+                ev = self.busy; mine = False
+        if self.swr and have_old:
+            if mine: _th.Thread(target=self._compute, daemon=True).start()
+            return self.val
+        if mine: self._compute()
+        else: ev.wait()
+        return self.val
+
+
+class Broadcaster:
+    """Fan-out with a bounded queue per client. A slow client loses the oldest messages
+    (counted) and gets a 'resync' marker; fast clients never wait for it."""
+    def __init__(self, maxlen=100):
+        self.q, self.drops, self.maxlen = {}, _co.Counter(), maxlen
+    def subscribe(self, cid): self.q[cid] = _co.deque(maxlen=self.maxlen); self.resync = getattr(self, 'resync', set())
+    def publish(self, msg):
+        for cid, q in self.q.items():
+            if len(q) == self.maxlen: self.drops[cid] += 1; self.resync.add(cid)   # deque drops oldest
+            q.append(msg)
+    def drain(self, cid, n=None):
+        q = self.q[cid]; out = []
+        if cid in self.resync: out.append('RESYNC'); self.resync.discard(cid)   # client must reload snapshot
+        while q and (n is None or len(out) < n): out.append(q.popleft())
+        return out
+
+
+LEASE_DDL = """CREATE TABLE job(id INTEGER PRIMARY KEY, payload TEXT, state TEXT DEFAULT 'ready',
+  lease_until REAL DEFAULT 0, worker TEXT, attempts INT DEFAULT 0, done_by TEXT);"""
+
+def lease_job(db, worker, now, lease_s, max_attempts=3):
+    """Atomically claim one job: ready, or running with an expired lease. SQLite >= 3.35 RETURNING.
+    (PostgreSQL: SELECT ... FOR UPDATE SKIP LOCKED.)"""
+    r = db.execute("""UPDATE job SET state='running', lease_until=?, worker=?, attempts=attempts+1
+        WHERE id = (SELECT id FROM job WHERE (state='ready' OR (state='running' AND lease_until < ?))
+                    AND attempts < ? ORDER BY id LIMIT 1)
+        RETURNING id, attempts""", (now + lease_s, worker, now, max_attempts)).fetchone()
+    db.commit(); return r
+
+def heartbeat(db, jid, worker, now, lease_s):
+    n = db.execute("UPDATE job SET lease_until=? WHERE id=? AND worker=? AND state='running'",
+                   (now + lease_s, jid, worker)).rowcount
+    db.commit(); return n == 1          # False -> lease lost, stop work
+
+def complete_job(db, jid, worker):
+    """Fenced completion: only the current lease holder may complete."""
+    n = db.execute("UPDATE job SET state='done', done_by=? WHERE id=? AND worker=? AND state='running'",
+                   (worker, jid, worker)).rowcount
+    db.commit(); return n == 1
+
+
+# ---- R54: expand/contract migration, deficit round robin, trace span breakdown ----
+MIGRATION_STEPS = [
+    # expand: additive only, old app keeps working
+    ("expand", "ALTER TABLE hk ADD COLUMN hv_volts REAL"),
+    ("dual-write", "-- new app writes hv AND hv_volts; trigger covers old app writers"),
+    ("trigger", """CREATE TRIGGER hk_sync AFTER INSERT ON hk WHEN NEW.hv_volts IS NULL
+                   BEGIN UPDATE hk SET hv_volts = NEW.hv * 0.1 WHERE rowid = NEW.rowid; END"""),
+    ("backfill", "UPDATE hk SET hv_volts = hv * 0.1 WHERE hv_volts IS NULL AND rowid BETWEEN :a AND :b"),
+    ("switch-reads", "-- deploy app v2 reading hv_volts; verify counts/checksums"),
+    ("contract", "-- after all v1 clients gone: DROP TRIGGER hk_sync; ALTER TABLE hk DROP COLUMN hv"),
+]
+
+
+def drr(queues, quantum, cost=lambda item: 1, rounds=None):
+    """Deficit round robin over per-tenant queues {tenant: [items]}. quantum: {tenant: weight}
+    (work units per round). Returns served order [(tenant, item)]."""
+    import collections
+    q = {k: collections.deque(v) for k, v in queues.items()}; deficit = {k: 0.0 for k in q}; out = []
+    r = 0
+    while any(q.values()) and (rounds is None or r < rounds):
+        for k in q:
+            if not q[k]: deficit[k] = 0; continue
+            deficit[k] += quantum[k]
+            while q[k] and cost(q[k][0]) <= deficit[k]:
+                it = q[k].popleft(); deficit[k] -= cost(it); out.append((k, it))
+        r += 1
+    return out
+
+
+def span_breakdown(spans):
+    """spans: DataFrame [trace_id, span, parent, start, end]. Self time = duration minus children
+    (union of child intervals). Returns per-span p50/p95 of self time and share of root p95 traces."""
+    import pandas as pd
+    d = spans.copy(); d['dur'] = d['end'] - d['start']
+    def child_cover(row):
+        ch = d[(d.trace_id == row.trace_id) & (d.parent == row.span)][['start', 'end']].sort_values('start').values
+        tot, cur_s, cur_e = 0.0, None, None
+        for s, e in ch:
+            if cur_e is None or s > cur_e:
+                if cur_e is not None: tot += cur_e - cur_s
+                cur_s, cur_e = s, e
+            else: cur_e = max(cur_e, e)
+        return tot + ((cur_e - cur_s) if cur_e is not None else 0)
+    d['self'] = d['dur'] - d.apply(child_cover, axis=1)
+    root = d[d.parent.isna()].set_index('trace_id')['dur']
+    slow = root[root >= root.quantile(0.95)].index
+    agg = d.groupby('span')['self'].quantile([0.5, 0.95]).unstack().rename(columns={0.5: 'p50', 0.95: 'p95'})
+    agg['share_in_slow'] = d[d.trace_id.isin(slow)].groupby('span')['self'].sum() / root[slow].sum()
+    return agg.sort_values('share_in_slow', ascending=False)
+
+# --- drill R64 (back end cycle 7): queue sizing, hedged requests, optimistic concurrency ---
+def erlang_c(lam, mu, c):
+    """M/M/c: lam arrivals/s, mu = 1/mean service s, c servers. Returns (rho, P(wait), mean wait s, wait quantile fn).
+    P(W > t) = Pw * exp(-(c*mu - lam) t). rho >= 1 -> unstable (returns None)."""
+    a = lam / mu; rho = a / c
+    if rho >= 1: return None
+    s = sum(a**k / math.factorial(k) for k in range(c)); top = a**c / math.factorial(c) / (1 - rho)
+    pw = top / (s + top); wq = pw / (c * mu - lam)
+    q = lambda p: 0.0 if p <= 1 - pw else math.log(pw / (1 - p)) / (c * mu - lam)
+    return rho, pw, wq, q
+
+def min_servers(lam, mu, p, t_max):
+    """Smallest c so the p-quantile of queue wait <= t_max."""
+    c = max(1, math.ceil(lam / mu))
+    while True:
+        r = erlang_c(lam, mu, c)
+        if r and r[3](p) <= t_max: return c, r
+        c += 1
+
+def hedge_latency(samples, hedge_after, rng):
+    """Hedged request: send a 2nd copy if the 1st is not back after hedge_after; take the first answer.
+    samples: function(n)->latencies. Returns (latencies, extra load fraction)."""
+    import numpy as np
+    a = samples(20000); b = samples(20000)
+    hedged = a > hedge_after
+    out = np.where(hedged, np.minimum(a, hedge_after + b), a)
+    return out, hedged.mean()
+
+def cas_update(con, table, key, expected_version, **cols):
+    """Optimistic concurrency: UPDATE ... SET ..., version = version+1 WHERE id=? AND version=?.
+    Returns True if applied, False if someone else changed it (caller re-reads, merges, retries -> HTTP 409/412)."""
+    sets = ', '.join(f'{k} = ?' for k in cols) + ', version = version + 1'
+    cur = con.execute(f'UPDATE {table} SET {sets} WHERE id = ? AND version = ?', (*cols.values(), key, expected_version))
+    return cur.rowcount == 1

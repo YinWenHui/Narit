@@ -744,3 +744,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R62.1 DR critical path: full service 21 h (keys from escrow -> DB snapshot -> ingest -> backlog replay -> L1/L2 reprocess -> archive); alarms back at 7 h, science at 19 h. OK.
 - R62.2 burn-rate alerting, 99.9 % freshness SLO on 1-min checks: budget 43 bad min/30 d. First run paged on a single random bad minute (1 h x14.4 = 0.86 bad min). Fix: min_bad=3 in long window. Now 1 h and 6 h alerts fire 2 min into the 90-min outage; naive alerting = 143 pages. Slow 0.4 % drift (burn 4x) is below both thresholds: needs a 3-day/1x ticket window.
 - R62.3 time budget: 54.9 ms total (dominant OBT->UTC correlation 50 ms), x18 margin vs 1 s, x1.8 vs 100 ms. Leap-second bug alone = 1 s: use TAI internally.
+
+## Round 63 (stream A, 19 Dec 22:25 UTC) — database, cycle 7 (harder) — solver `code/r63.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 63 | R63.1 | weekly p95 from hourly rollups | harder (cycle 7) | ~2 min | 3 | sql_kit.HIST_DDL/HIST_Q_SQL/log_bin (new) |
+| 63 | R63.2 | plan regression on a skewed column | harder | ~2 min | 3 | sql_kit.plan (new) + ANALYZE |
+| 63 | R63.3 | distinct counts across days | harder | ~1 min | 2 | sql_kit.bitset/bitset_or_count (new) |
+
+- R63.1: percentiles are not composable (nor avg of p95: nights with 20 slow samples weigh like days with 200). Store per-hour log-binned histograms (4.7 % bins) → merge by SUM(n) per bin, cumulative window → p95 112 vs 111 s. Same idea as t-digest / HDR histogram / Prometheus histograms. Compression grows with sample count.
+- R63.2: without statistics SQLite prefers equality index idx_mode (matches 95 % rows): 26 ms. ANALYZE writes sqlite_stat1 → range on t chosen: 0.08 ms (300×). Run ANALYZE / PRAGMA optimize after bulk loads; PostgreSQL autovacuum analyze; check EXPLAIN on real data distribution.
+- R63.3: COUNT(DISTINCT) per day is not additive (2100 vs 1377). Keep a composable sketch: exact bitset per day for small domains (2048 strips = 256 B), HyperLogLog for large ones.
+
+## R64 (stream B) back end cycle 7, harder
+- R64.1 Erlang C: a = 2.4 Erlang; "ceil(load)" = 3 workers gives rho 80 %, p99 wait 556 ms. Need 5 (rho 48 %, p99 75 ms); DES sim agrees (76 ms). A 2x burst with 5 workers gives p99 1.8 s, so it needs a queue cap/shedding or autoscale. OK.
+- R64.2 hedged requests: hedge at p95 cuts p99 from 451 ms to 60 ms for about 5 % extra load. Only for idempotent reads, cancel the loser. Too eager doubles load. OK.
+- R64.3 optimistic concurrency: naive full-row write lost A's gain. With UPDATE ... WHERE version=?, B gets rowcount 0, i.e. HTTP 412, re-reads and retries, giving (1.05, 0.3, v3). OK.
