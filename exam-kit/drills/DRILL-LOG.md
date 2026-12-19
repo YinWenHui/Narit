@@ -588,3 +588,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R48.2: noise σ 0.08 around 9.8 with limit 10 → 36 alarms/h (ISA-18.2 style target ~ ≤1 per 10 min per operator ‹U›). Deadband alone barely helps (signal crosses back below 9.8 constantly); on-delay 10 s removes noise crossings, 10-min real excursion still alarmed.
 - R48.3: occultation/cold-phase gaps bias the plain mean by +3.5 C. Mean of per-phase-bin means = 5.02. Show bin coverage next to the plot.
 - Synthetic ‹U›. Plots not kept (Mac/GitHub space).
+| 49 | R49.1 | signals: optimal filter in coloured noise | harder (cycle 5) | ~3 min | 4 | pulse_kit.optimal_filter (new) |
+| 49 | R49.2 | signals: look-elsewhere effect | harder (cycle 5) | ~2 min | 3 | pulse_kit.line_search_lrt (new) |
+| 49 | R49.3 | signals: strip crosstalk correction | harder (cycle 5) | ~2 min | 3 | pulse_kit.crosstalk_matrix (new) |
+
+## Round 49 (19 Dec 20:47 UTC, stream B) detector signals cycle 5 — solver `code/r49.py`
+**R49.1 (10 pts)** Pulses sit on 1/f + white noise. Get the best amplitude resolution.
+- Answer ‹V›: optimal filter in frequency domain A = Σ S*X/J / Σ|S|²/J with noise PSD J averaged from 400 pulse-free traces: 10.01, 7.0 % resolution; max − baseline 11.35 (biased +13 %: picks noise peaks), 9.8 %; window average 10.04, 16.4 %. Needs: stable template, known arrival time (or fit time too), pile-up-free traces for J.
+**R49.2 (8 pts)** A 2-bin excess appears in a 200-bin low-count spectrum (b = 5/bin). How significant is it?
+- Answer ‹V›: Poisson LRT q = 2[n ln(n/b) − (n − b)] scanned over all positions: local Z = 4.65 (p 1.6e-6) at bin 120; 2000 background-only toys of the max q → global p ≈ 0.001 (2/2000) → Z ≈ 3.3, trials factor ~300. Report both; claim only with global Z (or a pre-defined position). More toys for small p.
+**R49.3 (8 pts)** Neighbouring DSSD strips pick up 4 % (and 1 % next-next) crosstalk, creating ghost hits. Measure and remove it.
+- Answer ‹V›: from single-strip events, column i of C = median(measured / measured[i]) → max error 0.0002; correct with solve(C, measured): [1, 13, 65, 1525, 664, 36, 6, 3] → [1, −2, −1, 1501, 604, −4, 0, 3]; ghosts above 6 ADC: 3 → 0. Do it before clustering/charge-sharing position.
+- Lesson R49: cycle-5 signals = use the measured noise spectrum, honest significance (look-elsewhere), and calibrate the electronics matrix before physics.
+
+## Round 50 (stream A, 19 Dec 20:54 UTC) — pipeline design, cycle 5 (harder) — solver `code/r50.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 50 | R50.1 | quality bitmask propagation + SQL | harder (cycle 5) | ~2 min (1 test fix) | 3 | pipeline_kit.QF/QF_BLOCKING/QF_SQL (new) |
+| 50 | R50.2 | 8-bit VC frame counter wrap over an outage | harder | ~2 min | 3 | pipeline_kit.unwrap_frame_count (new) |
+| 50 | R50.3 | tamper-evident archive (hash chain) | harder | ~1 min | 2 | pipeline_kit.hash_chain/verify_chain (new) |
+
+- R50.1: one INT bitmask per row, L1 = OR of L0 flags + own (CAL_EXTRAP when calibration validity ends). Separate blocking flags from info flags: filtering qf==0 throws away eclipse data (4652 vs 6139 good). Per-hour good fraction 0.91 / 0.80 for the L2 quality column.
+- R50.2: counter modulo 256 cannot tell 404 lost from 148 lost. Use receive-time difference / frame period to choose the wrap count → 407 lost (404 + 3). Exam line: any small counter needs a second clock to resolve long gaps.
+- R50.3: hash chain detects edit, delete, reorder at the first changed index; publish the head daily somewhere the archive admin can't change.

@@ -140,3 +140,9 @@ R47.3 Q15 IIR baseline: naive Q15 state dead band (stuck at 8 of 1000) vs extend
 R48.1 online RLS ARX(1) on heater/temperature tracks thermal tau 90 → 130 s (contact degraded) within 0.15 day, limits never hit
 R48.2 chattering alarm at 9.8 vs limit 10: plain 36/h, deadband alone 34/h, deadband + 10 s on-delay 0.2/h, real excursion kept
 R48.3 phase-correlated gaps (cold side missing): naive mean 8.52 vs phase-weighted 5.02 C (true 5.00)
+R49.1 optimal (matched) filter with measured 1/f + white noise PSD: 7.0 % vs max 9.8 % (biased +13 %) vs window 16.4 %
+R49.2 weak line search, Poisson LRT scan: local Z 4.65 → global Z 3.29 from 2000 toys (look-elsewhere)
+R49.3 DSSD strip crosstalk matrix from single-strip events, solve → neighbour ghosts 3 → 0
+R50.1 quality bitmask: L0→L1 OR-propagation, blocking vs info flags (eclipse), SQL (qf & :block)=0 → 6139 good vs naive qf==0 4652, good fraction per hour
+R50.2 8-bit VC frame counter wraps: 40 s outage (404 frames) seen as 147 by modulo; receive-time-assisted unwrap gives 407 exactly
+R50.3 hash-chained L0 manifest (h_i = sha256(h_{i-1}||sha256(file))): first mismatch at edit 6 / delete 3 / reorder 2; publish head outside archive

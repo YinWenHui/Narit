@@ -492,3 +492,47 @@ def bench_batches(rows, sizes=(1, 100, 10000), path=None):
             db.executemany('INSERT INTO ev VALUES (?,?,?)', rows[i:i + s]); db.commit()
         out[s] = len(rows) / (time.perf_counter() - t0); db.close(); os.remove(p)
     return out
+
+
+# ---- R50: quality bitmask, VC frame count unwrap with receive time, archive hash chain ----
+QF = dict(CRC_BAD=1, GAP_BEFORE=2, SATURATED=4, HV_RAMP=8, ECLIPSE=16, CAL_EXTRAP=32, TIME_UNCERT=64)
+QF_BLOCKING = QF['CRC_BAD'] | QF['SATURATED'] | QF['HV_RAMP'] | QF['CAL_EXTRAP']   # science-unusable
+
+QF_SQL = {
+    # L1 row inherits OR of its L0 flags + own flags; SQLite has bitwise | and &
+    'good': "SELECT COUNT(*) FROM l1 WHERE (qf & :block) = 0",
+    'by_flag': "SELECT :name, SUM((qf & :bit) != 0) FROM l1",
+    'l2_hour': """SELECT CAST(t/3600 AS INT) h, COUNT(*) n, SUM((qf & :block)=0) n_good,
+                  1.0*SUM((qf & :block)=0)/COUNT(*) frac_good FROM l1 GROUP BY h""",
+}
+
+
+def unwrap_frame_count(fc, ert, frame_period, modulo=256):
+    """VC frame counter wraps every `modulo` frames. Use receive time difference to choose
+    the number of wraps: n_lost = round((dt/period - dfc) / modulo)*modulo + dfc - 1.
+    Returns (absolute counts, lost frames per gap). Naive modulo unwrap is wrong when gap >= modulo."""
+    fc = np.asarray(fc, np.int64); ert = np.asarray(ert, float)
+    out = [int(fc[0])]; lost = []
+    for i in range(1, len(fc)):
+        dfc = (fc[i] - fc[i - 1]) % modulo
+        expect = (ert[i] - ert[i - 1]) / frame_period
+        k = int(round((expect - dfc) / modulo)); step = dfc + max(k, 0) * modulo
+        out.append(out[-1] + step); lost.append(step - 1)
+    return np.array(out), np.array(lost)
+
+
+def hash_chain(records, seed=b'MATCH-L0'):
+    """Each manifest entry h_i = sha256(h_{i-1} || sha256(file_i)). Publishing the last head
+    (e.g. daily, in a signed email/ticket) makes any later edit/delete/reorder detectable."""
+    h = _hl.sha256(seed).hexdigest(); heads = []
+    for name, blob in records:
+        h = _hl.sha256((h + _hl.sha256(blob).hexdigest()).encode()).hexdigest(); heads.append((name, h))
+    return heads
+
+
+def verify_chain(records, heads, seed=b'MATCH-L0'):
+    """Return index of first mismatch (or None if intact)."""
+    re = hash_chain(records, seed)
+    for i, (a, b) in enumerate(zip(re, heads)):
+        if a != b: return i
+    return None if len(re) == len(heads) else min(len(re), len(heads))

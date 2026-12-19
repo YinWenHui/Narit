@@ -187,3 +187,30 @@ def cfd_time(wave, frac=0.3, delay=None, dt=1.0, thr=None):
 def leading_edge_time(wave, thr, dt=1.0):
     x = np.asarray(wave, float); k = int(np.argmax(x >= thr))
     return np.nan if k == 0 else (k - 1 + (thr - x[k - 1]) / (x[k] - x[k - 1])) * dt
+
+
+# ---------------------------------------------------------------- drill R49 helpers
+def optimal_filter(template, noise_traces):
+    """Frequency-domain optimal (matched) filter for amplitude with COLOURED noise: A = sum(S* X / J) / sum(|S|^2 / J),
+    J = noise PSD averaged from pulse-free traces. Returns a function trace -> amplitude (template peak = 1)."""
+    S = np.fft.rfft(template); J = np.mean(np.abs(np.fft.rfft(noise_traces, axis=1)) ** 2, 0); J[J == 0] = np.inf
+    w = np.conj(S) / J; norm = np.real(np.sum(w * S))
+    return lambda x: float(np.real(np.sum(w * np.fft.rfft(x))) / norm)
+
+def line_search_lrt(counts, bkg_per_bin, width_bins=2):
+    """Scan a narrow line over all positions on a known flat background; Poisson LRT q = 2[sum n ln(n/b) - (n-b)]
+    in a window of width_bins. Returns (max local q, position). Local Z ~ sqrt(q)."""
+    n = np.asarray(counts, float); qs = []
+    for i in range(len(n) - width_bins + 1):
+        o = n[i:i + width_bins].sum(); e = bkg_per_bin * width_bins
+        qs.append(2 * (o * np.log(o / e) - (o - e)) if o > e else 0.0)
+    qs = np.array(qs); return float(qs.max()), int(qs.argmax())
+
+def crosstalk_matrix(single_strip_events, n):
+    """Estimate linear crosstalk C (measured = C @ true) from events where ONLY strip i fired (true signal on i):
+    column i = median(measured / measured[i]). Returns C; correct with np.linalg.solve(C, measured)."""
+    C = np.eye(n)
+    for i in range(n):
+        ev = np.array([m for (k, m) in single_strip_events if k == i])
+        if len(ev): C[:, i] = np.median(ev / ev[:, [i]], 0)
+    return C
