@@ -412,3 +412,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R33.3 (8 pts)** Compute a rolling 60-sample z-score alarm in the database, not in Python.
 - Answer ‹V›: `AVG(v)`, `AVG(v*v)`, `COUNT(*)` OVER (PARTITION BY channel ORDER BY t ROWS BETWEEN 60 PRECEDING AND 1 PRECEDING) → z = (v − m)/√(m2 − m²); exclude current row, require n = 60. Flags t = 1200 (z 19.0) and 3300 (−20.3), identical to pandas shift(1).rolling(60). 4 ms for 5000 rows. Caveat: m2 − m² loses precision for large offsets → subtract a channel baseline first.
 - Lesson R33: DB cycle 4 = concurrency mode, time-alignment joins with the right index, and analytics pushed into SQL window functions (with numerical caveats).
+| 34 | R34.1 | back end: lost update between operators, version/ETag + If-Match → 412 | harder (cycle 4) | ~2 min | 2 | stream_kit.AlertStore (new) |
+| 34 | R34.2 | back end: transactional outbox, crash before commit / after publish | harder | ~2 min | 3 | stream_kit.Outbox (new) |
+| 34 | R34.3 | back end: role + embargo access (team / partner / public) | harder | ~2 min | 2 | stream_kit.EMBARGO_SQL (new) |
+
+## Round 34 (19 Dec 19:01 UTC) back end cycle 4, harder — solver `code/r34.py`
+**R34.1 (8 pts)** Two operators open the same alert. A acknowledges ("known heater cycle"), B, on a stale screen, shelves it for 1 h. What goes wrong and how does the API stop it?
+- Answer ‹V›: last-write-wins silently replaces A's ack with B's shelve (lost update). Optimistic concurrency: `ver` column returned as ETag; `UPDATE ... WHERE id=? AND ver=?` (If-Match) → A 200, B 412 Precondition Failed → B re-reads, merges note → 200, ver 3. No locks held across user think time.
+**R34.2 (8 pts)** On an alert, the service must store it AND notify on-call via the message bus. A crash can happen between the two. Design it.
+- Answer ‹V›: transactional outbox: alert row + outbox row in ONE transaction; a relay publishes unsent rows and marks them sent. Crash before commit → both rolled back (no orphan notification); crash after publish before mark → re-sent once → consumer dedupes by msg_id. Test: 5 alerts stored, 6 publishes, 5 delivered after dedupe. Avoids the dual-write problem (DB ok, bus failed or vice versa).
+**R34.3 (6 pts)** NARIT team sees everything; the partner sees products flagged for sharing; the public sees L2+ products 12 months after the data end (assumed policy). Implement and test.
+- Answer ‹V›: one policy query/view (`EMBARGO_SQL`; PostgreSQL row-level security in production): team [1–5], partner [2, 3], public [2, 4] on 2026-12-20. Enforce in DB or one API layer, role from the auth token (never a client parameter), log access. Real data policy for MATCH unknown ‹U›.
+- Lesson R34: multi-user back ends fail on concurrency (lost updates), dual writes, and authorization. Name the pattern + show the failing case.
+| 35 | R35.1 | front end: exposure-corrected sky map | harder (cycle 4) | ~5 min (1 grid fix) | 4 | fe_kit.js lambertBin/fluxMap (new) |
+| 35 | R35.2 | front end: virtualised 1 M-row table | harder (cycle 4) | ~1 min | 2 | fe_kit.js visibleRows (new) |
+| 35 | R35.3 | front end: colour-blind palette check | harder (cycle 4) | ~2 min | 3 | fe_kit.js toLab/minDeltaE (new) |
+
+## Round 35 (19 Dec 19:09 UTC, stream B) front end cycle 4 — , test  (node)
+**R35.1 (12 pts)** Show where MATCH particles come from (instrument frame) on a live map. The raw count map is brightest at the centre even for an isotropic sky. Fix it.
+- Answer ‹V›: equal-area Lambert azimuthal bins (no polar distortion), exposure (acceptance × time) per cell by Monte Carlo, flux = counts/exposure with Poisson error, hide cells with < 100 counts or no exposure. Test (32×32 grid, 25° FOV, toy acceptance): raw counts vary x96 across cells with >100 counts (acceptance), exposure-corrected flux: 65 cells, mean 0.502, chi2/cell 0.84 (≈1 = flat). Without exposure correction every map shows the acceptance, not the sky. For the 1 ev/s quiet rate, integrate hours–days per map.
+**R35.2 (6 pts)** The event table must scroll through 1 M events without freezing the browser.
+- Answer ‹V›: virtualise: render only rows in view + 5 overscan (37 DOM rows at row 12345), top/bottom padding keep scrollbar height = 1 M × 24 px; data paged from the API with keyset pagination (R3.3). (Browsers cap element height ~16–33 M px → for > 1 M rows scale the scrollbar.)
+**R35.3 (6 pts)** Check that alarm colours are distinguishable for colour-blind operators.
+- Answer ‹V›: simulate deuteranopia/protanopia (Machado 2009 matrices, linear RGB) → CIELAB → min pairwise ΔE76: red/green/yellow 66.5 normal but 11.4 deutan (fails); Okabe-Ito vermillion/blue/yellow/black 61.9 / 33.6 / 49.8 (passes). Plus redundant shape + text (R4.3).
+- Lesson R35: front-end cycle 4 = correct science display (exposure, equal-area), scale (virtualisation), and verified accessibility, not just looks.

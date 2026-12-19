@@ -95,3 +95,9 @@ R32.3 Moon→dashboard latency Monte Carlo P50 37 / P95 134 min, partner deliver
 R33.1 SQLite rollback journal vs WAL: 1 writer + 3 dashboard readers, throughput + p95 latency
 R33.2 as-of join events → latest 1 Hz attitude (correlated subquery / LATERAL / DuckDB ASOF), index, age flag
 R33.3 rolling 60-row z-score with SQL window functions == pandas shift+rolling
+R34.1 lost update two operators, version/ETag If-Match 412, merge
+R34.2 transactional outbox crash before commit / after publish, consumer dedupe 6->5
+R34.3 role + 12-month embargo policy SQL team/partner/public (RLS idea)
+R35.1 sky map of track directions: equal-area Lambert bins + exposure correction, isotropic → flat chi2
+R35.2 virtualised table 1 M events: visible rows + overscan + padding
+R35.3 alarm palette under deutan/protan (Machado CVD → Lab ΔE): red/green fails, Okabe-Ito passes
