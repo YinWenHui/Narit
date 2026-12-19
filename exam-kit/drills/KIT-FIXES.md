@@ -27,3 +27,5 @@
 | 21 | code/gnc_kit.py | ADDED propagate_lunar (J2 + Earth 3rd body), periapsis_alt_series, slew_time_bang_bang, wheel_saturation_time, doppler_profile | r21.py asserts (2-body conserves, Doppler 45–47 kHz, slew formula) |
 | 22 | code/design_kit.py | ADDED availability (series/parallel), erlang_c, workers_for_wait | r22.py asserts |
 - R23 (19 Dec 17:55 UTC): sql_kit pick_resolution (raw/1min/1h/1d), STITCH_SQL. Tested by drills/code/r23.py.
+| 24 | code/stream_kit.py | ADDED schema_compat (direction), IdempotentIngest, CircuitBreaker, backoff_delays | r24.py asserts |
+- R25 (19 Dec 18:05 UTC): new code/fe_kit.js (poissonCI, adaptiveRate, lttb, AlarmView), browser + Node. Tested by drills/code/r25_test.js.

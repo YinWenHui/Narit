@@ -292,3 +292,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R23.3 (12 pts)** Science events at ~1 ev/s (2 years ≈ 63 M rows). Typical query: layer = L, time window 1 day, energy 50–100 MeV. Choose indexes.
 - Answer ‹V› (1 M rows): no index 43.8 ms SCAN; (t) 7.6 ms; (layer, t) 4.0 ms; covering (layer, t, energy) 0.45 ms (×98 vs none, ×17 vs (t)). Rule: equality column first, then range, then columns the query reads. Rare class: partial index `ON ev(t) WHERE pid = 2` (1 % alpha) 0.04 ms, tiny. At 63 M: partition by month + BRIN(t) in PG.
 - Lesson R23: DB cycle 3 = measure (EXPLAIN + ms), lifecycle (drop partitions), serving (resolution router + stitched freshness), and index column order.
+| 24 | R24.1 | back end: API v1→v2 breaking-change check (response vs request) | harder (cycle 3) | ~3 min (1 fix) | 3 | stream_kit.schema_compat (new; direction added) |
+| 24 | R24.2 | back end: idempotency keys under retry storms | harder | ~2 min | 2 | stream_kit.IdempotentIngest (new) |
+| 24 | R24.3 | back end: circuit breaker + jittered backoff vs naive retry | harder | ~2 min | 2 | stream_kit.CircuitBreaker, backoff_delays (new) |
+
+## Round 24 (19 Dec 17:50 UTC) back end cycle 3, harder — solver `code/r24.py`
+**R24.1 (8 pts)** The telemetry API must change: add a quality flag, rename `value`→`val`, send `t` as unix int, make `unit` required, add required `calib_version`. Which changes break the dashboard (reads GET responses) and the partner upload scripts (POST requests)? How do you ship them?
+- Answer ‹V›: direction matters. Responses: rename and type change break; added fields (even always present) are safe. Requests: rename, type change, optional→required, new required field break; optional added field safe. Breaking → `/v2`, keep `/v1` ≥ 1 release with Deprecation/Sunset headers, contract tests for both in CI. Drill fix: first version of the checker ignored direction.
+**R24.2 (8 pts)** Partner scripts retry POST /ingest when ACKs are lost over a flaky link. Guarantee each batch is stored once.
+- Answer ‹V›: Idempotency-Key (deterministic, e.g. file name + checksum), stored with body hash and response in the SAME transaction as the rows; replay returns the stored 201; same key + different body → 422. 278 POSTs for 100 batches → exactly 1000 rows. Keep keys with a TTL (e.g. 7 d).
+**R24.3 (8 pts)** The partner delivery API is down for 5 minutes. Your poller retries every 0.5 s. What's wrong and what do you build?
+- Answer ‹V›: naive polling hits the failing service 600 times in the outage (and every client does it together). Circuit breaker (open after 5 failures, half-open trial every 30 s) → 14 calls, recovery 2 s after the outage ends; plus exponential backoff with full jitter (0.4, 0.8, 0.8, 1.0, 4.1, 6.5 s …) to avoid a thundering herd. Alert on breaker "open" state.
+- Lesson R24: back-end answers at senior level = contracts (versioning), exactly-once effects (idempotency), and failure isolation (breaker, backoff, bulkheads).
+| 25 | R25.1 | front end: low-rate adaptive bins + Poisson band | hard (cycle 3) | ~3 min | 3 | fe_kit.js adaptiveRate/poissonCI (new) |
+| 25 | R25.2 | front end: LTTB downsampling | hard (cycle 3) | ~2 min | 3 | fe_kit.js lttb (new) |
+| 25 | R25.3 | front end: alarm flood UI model | hard (cycle 3) | ~2 min | 3 | fe_kit.js AlarmView (new) |
+
+## Round 25 (19 Dec 17:58 UTC, stream B) front end cycle 3 — new `code/fe_kit.js`, test `code/r25_test.js` (node)
+**R25.1 (10 pts)** The quiet trigger rate is ~1 ev/s. The live rate plot with 1-s bins looks like noise. Redesign it so a 30 % drop is visible, with honest error bars.
+- Answer ‹V›: 1-s bins: 1567/3600 empty. Adaptive bins (grow until N ≥ 100 or 600 s) + Poisson 68 % interval (Gehrels approx; n=100 → 90.0–110.6): 31 bins, rate 0.98 → 0.72 /s visible, band ±11 %. Show bin width on the x-axis (steps, not points); pair with the Poisson CUSUM alarm (R18.1) for detection.
+**R25.2 (8 pts)** Plot 200 k HK samples in a 2000-pixel chart without hiding a single-sample spike (SEU).
+- Answer ‹V›: LTTB (Largest-Triangle-Three-Buckets) keeps max 8.00 (spike); stride subsampling every 100 shows max 1.02 (spike lost). Min-max decimation (stream_kit.minmax_decimate) also keeps it; LTTB looks closer to the line shape. Do it server-side for big ranges, client-side for live.
+**R25.3 (10 pts)** A chattering strip raises 400 alarms in 200 s and hides a critical HV trip. Design the alarm list + pop-ups.
+- Answer ‹V›: dedupe by (channel, rule) within 300 s → 1 row with count 400; sort unacked → severity → most recent → HV_L2 critical on top; acked strip7 to the bottom; pop-ups max 3, non-critical rate-limited to 1/10 s (383 suppressed), critical always shown. Plus shelving (R4.3) for known-bad strip.
+- Lesson R25: front-end cycle 3 = statistics-aware display (low counts, error bands), downsampling that keeps extremes, and alarm UX that protects the critical one from the flood.
