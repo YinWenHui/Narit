@@ -829,3 +829,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R72.1 fault tree, rare-event approximation vs exact inclusion-exclusion: the redundant ingest pair looks like 8e-5, but a beta=0.1 common cause makes it 1e-3, the largest cut set, so P(top) roughly doubles. Fix with separate power/room and diverse patch days.
 - R72.2 CTMC with coverage: a redundant pair is 1.8 min/yr at perfect failover, 50 min/yr at c=0.95 with 4 h manual recovery, and 196 min/yr at c=0.8. Downtime is about lam(1-c)T_manual, so testing failover and fast paging matter more than another spare.
 - R72.3 a last-write-wins register drops about half the events after a partition; a G-counter (per-site slots, max merge) is exact. Science data itself goes to a single writer per APID plus replay, not to a CRDT.
+
+## Round 73 (stream A, 19 Dec 23:35 UTC) — database, cycle 8 (harder) — solver `code/r73.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 73 | R73.1 | full-text search of operator logbook | harder (cycle 8) | ~2 min | 3 | sql_kit.FTS_DDL/FTS_SEARCH_SQL (new) |
+| 73 | R73.2 | write skew on mode bookings | harder | ~3 min (1 kit extension) | 4 | sql_kit.SCHED_DDL/book_mode (new) |
+| 73 | R73.3 | long (EAV) vs wide HK table | harder | ~2 min | 3 | — |
+
+- R73.1: FTS5 external-content table + trigger; porter stemming matches ramping/stopped from "ramp AND stop"; bm25 ranking; 10× faster than double LIKE scan and finds what a phrase LIKE misses.
+- R73.2: check overlap then insert = race. Autocommit (typical app code / PostgreSQL READ COMMITTED) → both bookings stored. SQLite single-writer: DEFERRED fails one at lock upgrade (SQLITE_BUSY → app must retry), IMMEDIATE serialises cleanly. PostgreSQL: EXCLUDE USING gist (tstzrange &&) or SERIALIZABLE + retry. First version had no autocommit case so the anomaly never showed → added it.
+- R73.3: per-channel cadences make a wide table mostly NULL (31 % filled) and need ALTER TABLE per new channel; long table with PRIMARY KEY(ch, t) WITHOUT ROWID is faster for one-channel plots. Wide (or pivot view) for fixed-rate packets decoded together. TSDBs store long internally.
+
+## R74 (stream B) back end cycle 8, harder
+- R74.1 retry amplification: 4^3 = 64 DB calls per user request when the DB is dead. Retrying at one layer with a 10 % token budget keeps it about 1x. At a 10 % failure rate, layered retries are harmless (1.1x): storms come from full outages.
+- R74.2 hash ring: mod-N 4->5 moves 80 % of keys (cold-cache stampede); a ring with 200 vnodes moves ~23 % with load max/mean 1.15; 1 vnode gives 2.84 imbalance.
+- R74.3 AIMD concurrency limit: the first assert (p99 < half of fixed) FAILED. The sawtooth +1/tick overshoot plus 1-tick reaction keeps the AIMD p99 at about 1.5 s; p50 drops 1.5 s -> 0.39 s. Halving (x0.5) beats a gentle x0.9. For p99, use gradient/Vegas-style limits or queue-time-based shedding.
