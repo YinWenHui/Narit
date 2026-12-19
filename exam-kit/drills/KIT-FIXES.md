@@ -70,3 +70,5 @@
 - R64: stream_kit + erlang_c, min_servers, hedge_latency, cas_update. Tested by drills/code/r64.py.
 | 65 | code/fe_kit.js | ADDED relLum/contrast/bestText, MinMaxPyramid (shared level 0), GridIndex (numeric keys) | r65_test.js asserts |
 - R66: ai_edge_kit + confident_learning, shift_weights (domain-classifier importance weights + ESS + AUC), gmm_bic_select. Tested by drills/code/r66.py.
+| 67 | code/onboard_kit.py | ADDED P2Quantile, bounded_pipeline (asyncio TaskGroup), kahan_sum_f32 | r67.py asserts |
+- R68: tmkit + lttb, trend_with_covariates (AR1-inflated sigma), pair_break_ewma; stream_kit + minmax_decimate_np (30x faster). Tested by drills/code/r68.py.

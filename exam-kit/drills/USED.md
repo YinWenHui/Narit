@@ -192,3 +192,9 @@ R65.3 tooltip nearest point among 50 k on canvas: uniform grid index (numeric ke
 R66.1 confident learning on 8 % noisy beam-test labels: est 7.7 %, flag precision ~79 %, GBDT accuracy unchanged (robust to symmetric noise)
 R66.2 sim->flight covariate shift: domain classifier importance weights estimate flight accuracy (closer than sim holdout), ESS
 R66.3 GMM+BIC population count on (dE/dx, E_BGO): picks k=2, 3 % electrons swallowed although purity 0.975
+R67.1 P-square streaming quantile (5 markers): median/p95 of a day of 1-s counts and lognormal within 0.2 % of exact, 40 B vs 691 kB
+R67.2 asyncio decode→calib→store with bounded queues + sentinel shutdown + TaskGroup error propagation: 9896/9896 ordered, error cancels without hang
+R67.3 float32 sequential accumulator stalls at 2^24 (16 777 216 of 3e7); pairwise/Kahan exact; use integer counters
+R68.1 8.6 M pts -> 2000-pt plot: stride loses 1-s glitch; min-max (py 944 ms, numpy 30 ms) and LTTB 46 ms keep it
+R68.2 plate temperature slow trend under beta-angle season (240 d partial cycle): naive -0.04 C/yr vs covariate OLS +0.86±0.26 (true +1.46), AR(1)-inflated sigma
+R68.3 thermistor pair divergence 0.5 C/10 d inside limits: EWMA of pair-regression residual alarms +15.8 h (33 mC); 2 sensors can't say which

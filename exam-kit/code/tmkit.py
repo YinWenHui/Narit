@@ -813,3 +813,213 @@ def layer_consistency(counts, base_frac):
     from scipy.stats import chi2 as _c
     c = np.asarray(counts, float); e = c.sum() * np.asarray(base_frac, float); pull = (c - e) / np.sqrt(e)
     x2 = float((pull ** 2).sum()); return x2, float(_c.sf(x2, len(c) - 1)), int(np.argmax(np.abs(pull)))
+
+# ---------------------------------------------------------------- drill R28 (20 Dec): irregular cadence, mode-aware limits, orbit folding
+def rate_jump_flags(t, x, max_rate, min_dt=None):
+    """Jump detector in units per SECOND (not per sample): |dx/dt| > max_rate. Samples after a gap > min_dt are not
+    compared (unknown evolution across the gap). Works for variable cadence (1 s nominal, 10 s safe mode, occultation gaps)."""
+    t = np.asarray(t, float); x = np.asarray(x, float); dt = np.diff(t); dx = np.diff(x)
+    r = np.abs(dx) / np.maximum(dt, 1e-9); f = r > max_rate
+    if min_dt is not None: f &= dt <= min_dt
+    return np.r_[False, f]
+
+def mode_limit_flags(t, x, mode, limits, settle_s=0.0):
+    """limits: dict mode -> (lo, hi) or None (no check). Samples within settle_s after a mode change are not checked."""
+    t = np.asarray(t, float); x = np.asarray(x, float); mode = np.asarray(mode)
+    chg = np.r_[True, mode[1:] != mode[:-1]]; last = np.maximum.accumulate(np.where(chg, t, -np.inf))
+    out = np.zeros(len(x), bool)
+    for m, lim in limits.items():
+        if lim is None: continue
+        sel = (mode == m) & (t - last >= settle_s); lo, hi = lim
+        out |= sel & ((x < lo) | (x > hi))
+    return out
+
+def plot_gappy(t, x, max_gap, ax=None, **kw):
+    """Plot with line BREAKS at gaps > max_gap (no fake interpolation across Earth occultation / safe mode)."""
+    import matplotlib.pyplot as plt
+    t = np.asarray(t, float); x = np.asarray(x, float).copy(); ax = ax or plt.gca()
+    br = np.r_[False, np.diff(t) > max_gap]; tt = np.insert(t, np.flatnonzero(br), np.nan); xx = np.insert(x, np.flatnonzero(br), np.nan)
+    ax.plot(tt, xx, **kw); return ax
+
+def orbit_fold(t, x, period, nbins=60):
+    """Superposed-epoch matrix: rows = orbit number, cols = phase bin (mean). Reveals orbit-to-orbit drift hidden by the cycle."""
+    t = np.asarray(t, float); k = (t // period).astype(int); ph = ((t % period) / period * nbins).astype(int)
+    M = np.full((k.max() + 1, nbins), np.nan)
+    for i in range(k.max() + 1):
+        for j in range(nbins):
+            m = (k == i) & (ph == j)
+            if m.any(): M[i, j] = x[m].mean()
+    return M
+
+
+# ---- R38: stuck sensor, bit flips, duty-cycle trend, noise-level change ----
+def stuck_flags(x, min_run, tol=0.0):
+    """Flag runs of identical (|dx|<=tol) samples longer than min_run.
+    Pick min_run from P(run>=L | healthy noise), e.g. quantised noise with step q."""
+    x = np.asarray(x, float); same = np.r_[False, np.abs(np.diff(x)) <= tol]
+    out = np.zeros(len(x), bool); start = None
+    for i, s in enumerate(np.r_[same, False]):
+        if s and start is None: start = i - 1
+        if not s and start is not None:
+            if i - start >= min_run: out[start:i] = True
+            start = None
+    return out
+
+
+def bitflip_flags(raw, k=6.0, w=5):
+    """Single-sample spikes whose jump from the local median equals +-2^b (raw ADC ints).
+    Returns (flags, bit). bit=-1 when no power-of-two match."""
+    raw = np.asarray(raw, np.int64)
+    from scipy.ndimage import median_filter
+    med = median_filter(raw, size=2 * w + 1, mode='nearest')
+    d = raw - med; mad = max(1.4826 * np.median(np.abs(d)), 1.0)  # floor 1 LSB: quantised noise gives MAD 0
+    flags = np.abs(d) > k * mad; bit = np.full(len(raw), -1)
+    for i in np.where(flags)[0]:
+        b = int(np.round(np.log2(abs(d[i])))) if d[i] else -1
+        if b >= 0:
+            # exact flip: raw XOR med has a single bit set near b
+            x = int(raw[i]) ^ int(med[i])
+            if x & (x - 1) == 0: bit[i] = x.bit_length() - 1
+            elif abs(abs(d[i]) - 2 ** b) <= 3 * mad: bit[i] = b
+    return flags, bit
+
+
+def duty_per_window(t, on, win):
+    """Heater on-fraction per window (e.g. per orbit). Returns (t_mid, duty)."""
+    t = np.asarray(t, float); on = np.asarray(on, float)
+    k = ((t - t[0]) // win).astype(int)
+    n = np.bincount(k); s = np.bincount(k, on)
+    m = n > 0
+    return t[0] + (np.arange(len(n))[m] + 0.5) * win, s[m] / n[m]
+
+
+def trend_test(y, x=None):
+    """Theil-Sen slope + Mann-Kendall p-value (no ties correction). Robust to outliers."""
+    from scipy import stats
+    y = np.asarray(y, float); x = np.arange(len(y)) if x is None else np.asarray(x, float)
+    slope, icpt, lo, hi = stats.theilslopes(y, x)
+    tau, p = stats.kendalltau(x, y)
+    return dict(slope=slope, lo=lo, hi=hi, tau=tau, p=p)
+
+
+def noise_ratio(x, w, n_train):
+    """Rolling robust noise (MAD of first differences / sqrt2) relative to training level."""
+    import pandas as pd
+    d = pd.Series(np.diff(np.asarray(x, float), prepend=x[0]))
+    mad = d.abs().rolling(w, center=True, min_periods=w // 2).median() * 1.4826 / np.sqrt(2)
+    base = np.median(np.abs(d[1:n_train])) * 1.4826 / np.sqrt(2)
+    return (mad / base).to_numpy()
+
+
+# ---- R48: online thermal time constant (RLS), alarm hysteresis/delay, gap-unbiased orbit mean ----
+def rls_arx1(y, u, lam=0.999, dt=1.0, p0=1e3):
+    """Recursive least squares on y[k] = a*y[k-1] + b*u[k-1] + c (first-order thermal model).
+    Returns arrays a, tau = -dt/ln(a), gain = b/(1-a). lam = forgetting factor (memory ~ 1/(1-lam) samples)."""
+    th = np.array([0.9, 0.0, 0.0]); P = np.eye(3) * p0
+    A = np.full(len(y), np.nan); B = np.full(len(y), np.nan)
+    for k in range(1, len(y)):
+        if np.isnan(y[k]) or np.isnan(y[k - 1]): continue
+        phi = np.array([y[k - 1], u[k - 1], 1.0])
+        K = P @ phi / (lam + phi @ P @ phi)
+        th = th + K * (y[k] - phi @ th); P = (P - np.outer(K, phi) @ P) / lam
+        A[k], B[k] = th[0], th[1]
+    with np.errstate(invalid='ignore', divide='ignore'):
+        tau = -dt / np.log(A); gain = B / (1 - A)
+    return A, tau, gain
+
+
+def alarm_hysteresis(x, hi, deadband=0.0, on_delay=1, off_delay=1):
+    """Alarm state with deadband (clear below hi-deadband) and on/off delay timers (samples).
+    Returns (state bool array, n_activations)."""
+    st = np.zeros(len(x), bool); on = False; c_on = c_off = 0; n = 0
+    for i, v in enumerate(x):
+        if not on:
+            c_on = c_on + 1 if v > hi else 0
+            if c_on >= on_delay: on = True; n += 1; c_off = 0
+        else:
+            c_off = c_off + 1 if v < hi - deadband else 0
+            if c_off >= off_delay: on = False; c_on = 0
+        st[i] = on
+    return st, n
+
+
+def phase_weighted_mean(t, x, period, nbins=36):
+    """Orbit mean robust to phase-correlated gaps: mean of per-phase-bin means
+    (each orbit phase gets equal weight). Returns (unbiased_mean, naive_mean, coverage per bin)."""
+    t = np.asarray(t, float); x = np.asarray(x, float); ok = ~np.isnan(x)
+    b = ((t[ok] % period) / period * nbins).astype(int)
+    s = np.bincount(b, x[ok], nbins); n = np.bincount(b, minlength=nbins)
+    m = n > 0
+    return float((s[m] / n[m]).mean()), float(x[ok].mean()), n / max(n.max(), 1)
+
+
+# ---- R58: Lomb-Scargle on gappy data, matrix-profile discord, orbit envelope ----
+def ls_peaks(t, y, fmin, fmax, n=20000, top=3):
+    """Lomb-Scargle (uneven sampling / gaps) -> top peaks (freq, power) and false-alarm prob of the best."""
+    from astropy.timeseries import LombScargle
+    ls = LombScargle(t, y); f = np.linspace(fmin, fmax, n); p = ls.power(f)
+    idx = []; w = max(5 * (f[1] - f[0]), 3.0 / (np.max(t) - np.min(t)))   # skip window sidelobes (~1/T span)
+    for i in np.argsort(p)[::-1]:
+        if all(abs(f[i] - f[j]) > w for j in idx): idx.append(i)
+        if len(idx) == top: break
+    return [(f[i], p[i]) for i in idx], float(ls.false_alarm_probability(p[idx[0]]))
+
+
+def discord(x, m):
+    """Naive matrix profile (z-normalised Euclidean, exclusion zone m/2) via sliding dot products.
+    O(n^2) with FFT-free numpy rows: fine for n <= ~20 000. Returns (index, distance, profile)."""
+    x = np.asarray(x, float); n = len(x) - m + 1
+    W = np.lib.stride_tricks.sliding_window_view(x, m)
+    Z = (W - W.mean(1, keepdims=True)) / (W.std(1, keepdims=True) + 1e-12)
+    mp = np.full(n, np.inf); ex = m // 2
+    for i in range(n):
+        d = np.sqrt(np.maximum(2 * m * (1 - Z @ Z[i] / m), 0))
+        d[max(0, i - ex):i + ex + 1] = np.inf; mp[i] = d.min()
+    k = int(np.argmax(np.where(np.isfinite(mp), mp, -1)))
+    return k, float(mp[k]), mp
+
+
+def phase_envelope(ref_orbits, lo=1, hi=99):
+    """ref_orbits: (n_orbits, n_phase). Returns (q_lo, median, q_hi) per phase bin (fan chart)."""
+    return np.percentile(ref_orbits, [lo, 50, hi], axis=0)
+
+
+def outside_fraction(orbit, env):
+    q_lo, _, q_hi = env
+    return float(((orbit < q_lo) | (orbit > q_hi)).mean())
+
+# --- drill R68 (telemetry cycle 7): LTTB plotting, confounded slow trend, pair-correlation break ---
+def lttb(t, y, n_out):
+    """Largest-Triangle-Three-Buckets downsampling (Steinarsson 2013), vectorised per bucket. Returns indices."""
+    import numpy as np
+    N = len(y)
+    if n_out >= N or n_out < 3: return np.arange(N)
+    edges = np.linspace(1, N - 1, n_out - 1).astype(int); idx = [0]; a = 0
+    for i in range(n_out - 2):
+        s, e = edges[i], edges[i + 1]
+        ns, ne = edges[i + 1], (edges[i + 2] if i + 2 < len(edges) else N)
+        cx, cy = t[ns:ne].mean(), y[ns:ne].mean()
+        area = np.abs((t[a] - cx) * (y[s:e] - y[a]) - (t[a] - t[s:e]) * (cy - y[a]))
+        a = s + int(area.argmax()); idx.append(a)
+    idx.append(N - 1); return np.array(idx)
+
+def trend_with_covariates(t_days, y, covars):
+    """OLS y = c0 + slope*t + sum b_k cov_k. Returns (slope per day, 1-sigma, naive slope without covariates).
+    Use for slow degradation hidden under beta-angle/seasonal thermal swings. Note: residuals are autocorrelated;
+    inflate sigma (e.g. by sqrt((1+r1)/(1-r1))) before claiming significance."""
+    import numpy as np
+    X = np.column_stack([np.ones_like(t_days), t_days] + list(covars))
+    b, *_ = np.linalg.lstsq(X, y, rcond=None); r = y - X @ b
+    r1 = np.corrcoef(r[:-1], r[1:])[0, 1]; s2 = r.var(ddof=X.shape[1]) * (1 + r1) / (1 - r1)
+    cov = s2 * np.linalg.inv(X.T @ X); naive = np.polyfit(t_days, y, 1)[0]
+    return b[1], np.sqrt(cov[1, 1]), naive
+
+def pair_break_ewma(a, b, n_train, lam=0.02, k=5.0):
+    """Two sensors that should track (same plate): fit b = c0 + c1 a on training, EWMA of residual / sigma.
+    Flags slow divergence while both stay inside limits. Returns (ewma z, first alarm index or None)."""
+    import numpy as np
+    c1, c0 = np.polyfit(a[:n_train], b[:n_train], 1); r = b - (c0 + c1 * a); s = r[:n_train].std()
+    z = np.empty(len(r)); m = 0.0
+    for i, v in enumerate(r / s): m = lam * v + (1 - lam) * m; z[i] = m
+    lim = k * np.sqrt(lam / (2 - lam)); hit = np.nonzero(np.abs(z[n_train:]) > lim)[0]
+    return z, (int(hit[0]) + n_train if len(hit) else None)
