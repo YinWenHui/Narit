@@ -53,3 +53,9 @@ R18.3 rate jump real (all layers, shares kept) vs one noisy layer: chi2 of layer
 R19.1 Pu/Am/Cm 3-line weighted calibration, lin vs quad AIC, sigma_E inside vs extrapolated
 R19.2 in-flight MIP Moyal/Landau MPV precision vs time at ~1 trigger/s
 R19.3 gain vs temperature over lunar orbit: T-binned MPV fit, -0.2 %/degC, corrected width
+R20.1 firmware update changes HK layout: (apid, layout byte) decoder registry + quarantine table
+R20.2 daily completeness from seq span (unwrapped) + release gate 99 % or 7 days flagged (SQL)
+R20.3 lineage SQL: L2 products that used bad calib v3 strip 7 in a time range
+R21.1 LLO 100 km 28-day propagation 2-body/J2/Earth 3rd body → mascons dominate decay
+R21.2 X-band Doppler ±46 kHz, rate 41 Hz/s, light time 1.21–1.35 s, OBT tagging
+R21.3 slew bang-bang vs rate-limited, wheel saturation 2.3 d, no magnetorquers at Moon

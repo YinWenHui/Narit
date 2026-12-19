@@ -238,3 +238,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R19.3 (8 pts)** Detector temperature swings ±25 °C over each 117.8-min orbit (assumed) and gain changes −0.2 %/°C. Show the effect and correct it.
 - Answer ‹V›: bin MIPs by temperature (8 bins), fit MPV per bin, linear fit position vs T → −0.201 %/°C (true −0.200), rescale each event to T_ref = 10 °C → summed spectrum width 127 → 119.6 ADC (true 120). Onboard alternative: temperature-compensated bias/gain table uplinked from this fit.
 - Lesson R19: in flight there's no source; calibration = physics peaks (MIP) + temperature model + uncertainty bands, and never trust a fit with 0 degrees of freedom.
+| 20 | R20.1 | pipeline: HK layout change, decoder registry + quarantine | harder (rot 2) | ~3 min | 3 | pipeline_kit.DecoderRegistry (new) |
+| 20 | R20.2 | pipeline: completeness + release gate SQL | harder (rot 2) | ~3 min | 4 | sql_kit COMPLETENESS_SQL/RELEASE_GATE_SQL (new) |
+| 20 | R20.3 | pipeline: lineage SQL L2→L1→calib | harder (rot 2) | ~2 min | 3 | sql_kit LINEAGE_SQL (new) |
+
+## Round 20 (19 Dec 16:17 UTC, stream B) pipeline rotation 2 — solver `code/r20.py`
+**R20.1 (8 pts)** A payload firmware update adds two HK fields (same APID). Old and new packets both arrive (re-deliveries). Decode both and don't lose anything unknown.
+- Answer ‹V›: layout id byte in the data field (ask for it in the ICD; else OBT effective-from table); registry keyed (apid, layout) → struct format + field names + scale. Unknown layout or wrong length → quarantine table (raw hex + reason), re-decode later. Test: 6 decoded (layouts 1, 2: HV 100.0 V, T 21.6 °C), 2 quarantined ('unknown layout 3', 'length 5 != 9').
+**R20.2 (12 pts)** Science packets ~1/s (quiet trigger ≈ 1 ev/s). Some passes arrive days late. Decide each day whether daily L2 can be released.
+- Answer ‹V›: completeness per APID per day = received / (max useq − min useq + 1) with an unwrapped seq (epoch × 16384 + seq). Normal 99.8 %; day 3 science 96.0 % (missed pass). Gate: release if all APIDs ≥ 99 %; else hold; after 7 days release flagged + reprocess when late data come (version bump). On 03-05: day 3 hold; on 03-12: release_flagged. Caveat: losses at the day edges are invisible to the span → use the previous day's last seq as the start.
+**R20.3 (10 pts)** Calibration v3 for strip 7 was wrong between t0 and t1. Which published products must be corrected?
+- Answer ‹V›: provenance tables l1.calib_id, l2_inputs(l2_id, l1_id); one query joins bad calib → L1 → L2: flux_day1 (78 bad inputs) and flux_day2 (31), both published → reprocess + erratum. Same idea in a data catalogue (software version, L0 file hash, calib version per product).
+- Lesson R20: rotation-2 pipeline marks = change over time (firmware layouts, late data, wrong calib) handled by versioning, quarantine, completeness gates and lineage, not by deleting or overwriting.
+| 21 | R21.1 | spacecraft: LLO 28-day propagation, J2 + Earth third body | harder (cycle 2) | ~4 min (1 wrong expectation) | 3 | gnc_kit.propagate_lunar, periapsis_alt_series (new) |
+| 21 | R21.2 | spacecraft: X-band Doppler + rate over a lunar orbit, light-time tagging | harder | ~2 min | 2 | gnc_kit.doppler_profile (new) |
+| 21 | R21.3 | spacecraft: slew time, rate limit, wheel saturation, no magnetorquers | harder | ~2 min | 2 | gnc_kit.slew_time_bang_bang, wheel_saturation_time (new) |
+
+## Round 21 (19 Dec 16:23 UTC) spacecraft basics cycle 2, lunar orbit — solver `code/r21.py`
+**R21.1 (10 pts)** A 100 km circular polar lunar orbit. Propagate 28 days with (a) two-body, (b) + lunar J2 (2.03e-4, from memory ‹U›), (c) + Earth third body. How does periapsis change, and what does that tell you about orbit maintenance?
+- Answer ‹V computed›: two-body 100.0 → 100.0 km; +J2 99.6 (osculating); +J2+Earth min 99.5 km. So J2 + point-mass Earth move periapsis < 1 km/month: they are NOT why low lunar orbits decay. My first expectation (Earth pumps eccentricity fast) was wrong. Real LLO decay is driven by mascons (high-degree lunar gravity, GRAIL-type models) → station-keeping manoeuvres ‹U frequency›. Exam point: state model fidelity and which perturbation dominates.
+**R21.2 (8 pts)** X-band 8.45 GHz downlink from that orbit. Doppler range and rate over one orbit; light time; how to time-tag detector events.
+- Answer ‹V›: v = 1.634 km/s → ±46.0 kHz, max rate 40.9 Hz/s when the orbit plane contains the Earth line (receiver PLL must track); + Moon's ±~0.05 km/s radial motion and Earth rotation (not modelled). Light time 1.282 s mean (1.212–1.353 s). Science times come from OBT→UTC correlation, never ground receive time.
+**R21.3 (8 pts)** I = 25 kg m², wheel torque 10 mNm, rate limit 1 °/s (assumed). Slew times for 10/90/180°. A 0.4 Nms wheel sees a 2 µNm secular torque: saturation time and how to desaturate at the Moon.
+- Answer ‹V›: bang-bang t = 2√(θI/T): 41.8 / 125.3 / 177.2 s; with 1 °/s limit 41.8 / 133.6 / 223.6 s (trapezoid t = θ/ω + ωI/T). Saturation 0.4/2e-6 = 2.3 days → thruster desaturation (Moon has no global magnetic field, so magnetorquers don't work).
+- Lesson R21: "LEO habits" fail at the Moon: no SAA, no magnetorquers, no GPS, mascons dominate orbit decay, Doppler/light time matter for timing.

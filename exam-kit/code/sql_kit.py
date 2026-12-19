@@ -101,3 +101,28 @@ def bucket_docs(events, seconds=60):
         d['ev'].append([round(e['t'] - k[1], 6), e['layer'], e['x'], e['y'], e['adc']])
     return [{'_id': f'{k[0]}:{k[1]}', 'det': k[0], 't0': k[1], 'n': v['n'], 'fields': ['dt', 'layer', 'x', 'y', 'adc'], 'ev': v['ev']}
             for k, v in sorted(b.items())]
+
+
+# ---------------------------------------------------------------- drill R20 SQL
+COMPLETENESS_SQL = """
+-- per APID per day: received vs expected from the seq-count span (14-bit wrap handled by an unwrapped seq column)
+SELECT apid, day, COUNT(*) AS received, MAX(useq) - MIN(useq) + 1 AS expected,
+       ROUND(100.0 * COUNT(*) / (MAX(useq) - MIN(useq) + 1), 2) AS pct
+FROM packets GROUP BY apid, day ORDER BY apid, day;"""
+
+RELEASE_GATE_SQL = """
+-- publish day D when every APID >= :min_pct complete OR D is older than :max_wait days (then publish flagged)
+SELECT day, MIN(pct) AS worst_pct,
+       CASE WHEN MIN(pct) >= :min_pct THEN 'release'
+            WHEN julianday(:today) - julianday(day) >= :max_wait THEN 'release_flagged'
+            ELSE 'hold' END AS decision
+FROM (""" + COMPLETENESS_SQL.split('\n', 2)[2].rstrip(';') + """) GROUP BY day ORDER BY day;"""
+
+LINEAGE_SQL = """
+-- which published L2 products depend on a bad calibration (strip, version, time range)? walk L2 -> L1 -> calib
+WITH bad_l1 AS (
+  SELECT DISTINCT l1.l1_id FROM l1 JOIN calib c ON c.calib_id = l1.calib_id
+  WHERE c.version = :ver AND c.strip = :strip AND l1.t BETWEEN :t0 AND :t1)
+SELECT p.l2_id, p.name, p.published, COUNT(*) AS bad_inputs
+FROM l2_inputs i JOIN bad_l1 b ON b.l1_id = i.l1_id JOIN l2 p ON p.l2_id = i.l2_id
+GROUP BY p.l2_id ORDER BY p.l2_id;"""

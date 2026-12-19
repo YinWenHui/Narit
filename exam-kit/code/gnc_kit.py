@@ -144,3 +144,48 @@ def eclipse_max_minutes(alt_km, R=R_M, mu=MU_M):
     T = period(R+alt_km, mu); f = beta_eclipse_fraction(alt_km, 0.0, R)
     beta_star = np.degrees(np.arcsin(R/(R+alt_km)))
     return T/60, f*T/60, beta_star
+
+# ---- added drill round 21 (19 Dec): lunar orbit with Earth third body + lunar J2, slews, wheels, Doppler ----
+MU_EARTH_FOR_MOON, D_EM = 398600.4418, 384400.0      # km^3/s^2, mean Earth-Moon distance km
+J2_MOON = 2.03e-4                                      # lunar J2 (approx, from memory; assumed)
+def propagate_lunar(r0, v0, t_end, dt=60, third_body=True, j2=True, earth_dir0=(1, 0, 0), n_moon=2*np.pi/(27.32*86400)):
+    """Moon-centred inertial frame. Earth moves on a circle (radius D_EM) in the x-y plane starting at earth_dir0.
+    Third-body acc = mu_E (d/|d|^3 - rE/|rE|^3), d = rE - r. Returns t, r, v. Low-fidelity: ignores mascons (real LLO decays faster ‹U›)."""
+    from scipy.integrate import solve_ivp
+    e0 = np.asarray(earth_dir0, float) / np.linalg.norm(earth_dir0)
+    def rE(t):
+        c, s = np.cos(n_moon*t), np.sin(n_moon*t); R = np.array([[c,-s,0],[s,c,0],[0,0,1]]); return D_EM * (R @ e0)
+    def f(t, y):
+        r = y[:3]; rn = np.linalg.norm(r); a = -MU_M * r / rn**3
+        if j2:
+            z2 = (r[2]/rn)**2; k = 1.5*J2_MOON*MU_M*R_M**2/rn**5; a = a + k*r*np.array([5*z2-1, 5*z2-1, 5*z2-3])
+        if third_body:
+            e = rE(t); d = e - r; a = a + MU_EARTH_FOR_MOON * (d/np.linalg.norm(d)**3 - e/np.linalg.norm(e)**3)
+        return np.r_[y[3:], a]
+    t = np.append(np.arange(0, t_end, dt), t_end)
+    s = solve_ivp(f, (0, t_end), np.r_[r0, v0], t_eval=t, rtol=1e-10, atol=1e-9, method='DOP853')
+    return s.t, s.y[:3].T, s.y[3:].T
+
+def periapsis_alt_series(t, r, R=R_M, period_s=None):
+    """Min altitude per orbit (km)."""
+    alt = np.linalg.norm(r, axis=1) - R
+    if period_s is None: return alt.min()
+    k = (t // period_s).astype(int); return np.array([alt[k == i].min() for i in np.unique(k)])
+
+def slew_time_bang_bang(angle_deg, I_kgm2, torque_Nm, w_max_rad_s=None):
+    """Rest-to-rest slew, max torque: accelerate half, decelerate half: t = 2 sqrt(theta I / T).
+    If w_max limits (wheel/rate limit), use trapezoid: t = theta/w_max + w_max I / T."""
+    th = np.radians(angle_deg); t = 2*np.sqrt(th*I_kgm2/torque_Nm); w_peak = torque_Nm/I_kgm2 * t/2
+    if w_max_rad_s and w_peak > w_max_rad_s: t = th/w_max_rad_s + w_max_rad_s*I_kgm2/torque_Nm
+    return t
+
+def wheel_saturation_time(h_max_Nms, secular_torque_Nm):
+    """Time for a constant (secular) disturbance torque to fill the wheel momentum capacity -> desaturation interval."""
+    return h_max_Nms / abs(secular_torque_Nm)
+
+def doppler_profile(f_Hz, v_sc_moon, r_sc_moon, earth_dir, v_moon_los=0.0):
+    """One-way downlink Doppler (Hz) for each sample: range rate = v . (r_sc - r_earth) unit, Earth far -> ~ -v . earth_dir.
+    v_moon_los: Moon's radial velocity relative to Earth (km/s, ~ +-0.05 from orbit eccentricity) added; Earth rotation ignored."""
+    u = np.asarray(earth_dir, float) / np.linalg.norm(earth_dir)
+    rr = -(np.asarray(v_sc_moon) @ u) + v_moon_los          # range rate km/s (positive = receding)
+    return -f_Hz * rr / 299792.458, rr
