@@ -67,3 +67,5 @@
 | 61 | code/gnc_kit.py | ADDED pointing_budget, radiator_temp/area, view_factor_sphere, along_track_drift | r61.py asserts |
 - R62: design_kit + restore_critical_path, burn_rate_alert (min_bad guard for coarse SLIs), time_budget; added numpy import to design_kit.
 | 63 | code/sql_kit.py | ADDED log-histogram quantile rollup (HIST_*), plan(), bitset/bitset_or_count | r63.py asserts |
+- R64: stream_kit + erlang_c, min_servers, hedge_latency, cas_update. Tested by drills/code/r64.py.
+| 65 | code/fe_kit.js | ADDED relLum/contrast/bestText, MinMaxPyramid (shared level 0), GridIndex (numeric keys) | r65_test.js asserts |

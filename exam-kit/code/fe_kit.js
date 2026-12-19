@@ -151,6 +151,55 @@
   // Symmetric log scale for counts/rates with zeros (log axis cannot show 0): y' = sign(y) log10(1 + |y|/c).
   const symlog = (y, c = 1) => Math.sign(y) * Math.log10(1 + Math.abs(y) / c);
   const symlogInv = (v, c = 1) => Math.sign(v) * c * (Math.pow(10, Math.abs(v)) - 1);
-  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE, timeTicks, TileCache, calendarTicks, latestWins, symlog, symlogInv };
+
+  // ---- R65: WCAG contrast, min-max pyramid, grid hit-test ----
+  const relLum = (hex) => {
+    const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  const contrast = (a, b) => { const x = relLum(a), y = relLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // WCAG 2.x: normal text >= 4.5, large text / UI graphics >= 3
+  const bestText = (bg, cands = ['#000000', '#ffffff']) => cands.reduce((m, c) => contrast(c, bg) > contrast(m, bg) ? c : m, cands[0]);
+
+  class MinMaxPyramid {   // level k: bucket of 2^k samples -> (min, max); spikes survive every level
+    constructor(y) {
+      const y0 = y instanceof Float32Array ? y : Float32Array.from(y);
+      this.levels = [{ min: y0, max: y0 }];   // level 0 shares the raw array (no copy)
+      while (this.levels[this.levels.length - 1].min.length > 1) {
+        const p = this.levels[this.levels.length - 1], n = Math.ceil(p.min.length / 2);
+        const mn = new Float32Array(n), mx = new Float32Array(n);
+        for (let i = 0; i < n; i++) {
+          const a = 2 * i, b = Math.min(2 * i + 1, p.min.length - 1);
+          mn[i] = Math.min(p.min[a], p.min[b]); mx[i] = Math.max(p.max[a], p.max[b]);
+        }
+        this.levels.push({ min: mn, max: mx });
+      }
+    }
+    query(i0, i1, maxPts) {   // choose coarsest level with <= maxPts buckets in [i0, i1)
+      let k = 0; while (((i1 - i0) >> k) > maxPts) k++;
+      const L = this.levels[k], a = i0 >> k, b = Math.min(L.min.length, Math.ceil(i1 / (1 << k)));
+      return { level: k, min: L.min.subarray(a, b), max: L.max.subarray(a, b) };
+    }
+  }
+
+  class GridIndex {   // uniform grid over screen pixels for nearest-point tooltip
+    constructor(xs, ys, cell = 16) {
+      this.cell = cell; this.xs = xs; this.ys = ys; this.m = new Map();
+      for (let i = 0; i < xs.length; i++) {
+        const key = ((xs[i] / cell) | 0) * 65536 + ((ys[i] / cell) | 0);   // numeric key: no string alloc
+        (this.m.get(key) || this.m.set(key, []).get(key)).push(i);
+      }
+    }
+    nearest(x, y, r = 5) {
+      const c = this.cell, cx = (x / c) | 0, cy = (y / c) | 0, k = Math.ceil(r / c); let best = -1, bd = r * r;
+      for (let i = cx - k; i <= cx + k; i++) for (let j = cy - k; j <= cy + k; j++) {
+        const l = this.m.get(i * 65536 + j); if (!l) continue;
+        for (const p of l) { const d = (this.xs[p] - x) ** 2 + (this.ys[p] - y) ** 2; if (d <= bd) { bd = d; best = p; } }
+      }
+      return best;
+    }
+  }
+  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE, timeTicks, TileCache, calendarTicks, latestWins, symlog, symlogInv, relLum, contrast, bestText, MinMaxPyramid, GridIndex };
   if (typeof module !== 'undefined') module.exports = api; else root.feKit = api;
 })(this);

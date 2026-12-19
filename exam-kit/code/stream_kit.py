@@ -466,3 +466,38 @@ def span_breakdown(spans):
     agg = d.groupby('span')['self'].quantile([0.5, 0.95]).unstack().rename(columns={0.5: 'p50', 0.95: 'p95'})
     agg['share_in_slow'] = d[d.trace_id.isin(slow)].groupby('span')['self'].sum() / root[slow].sum()
     return agg.sort_values('share_in_slow', ascending=False)
+
+# --- drill R64 (back end cycle 7): queue sizing, hedged requests, optimistic concurrency ---
+def erlang_c(lam, mu, c):
+    """M/M/c: lam arrivals/s, mu = 1/mean service s, c servers. Returns (rho, P(wait), mean wait s, wait quantile fn).
+    P(W > t) = Pw * exp(-(c*mu - lam) t). rho >= 1 -> unstable (returns None)."""
+    a = lam / mu; rho = a / c
+    if rho >= 1: return None
+    s = sum(a**k / math.factorial(k) for k in range(c)); top = a**c / math.factorial(c) / (1 - rho)
+    pw = top / (s + top); wq = pw / (c * mu - lam)
+    q = lambda p: 0.0 if p <= 1 - pw else math.log(pw / (1 - p)) / (c * mu - lam)
+    return rho, pw, wq, q
+
+def min_servers(lam, mu, p, t_max):
+    """Smallest c so the p-quantile of queue wait <= t_max."""
+    c = max(1, math.ceil(lam / mu))
+    while True:
+        r = erlang_c(lam, mu, c)
+        if r and r[3](p) <= t_max: return c, r
+        c += 1
+
+def hedge_latency(samples, hedge_after, rng):
+    """Hedged request: send a 2nd copy if the 1st is not back after hedge_after; take the first answer.
+    samples: function(n)->latencies. Returns (latencies, extra load fraction)."""
+    import numpy as np
+    a = samples(20000); b = samples(20000)
+    hedged = a > hedge_after
+    out = np.where(hedged, np.minimum(a, hedge_after + b), a)
+    return out, hedged.mean()
+
+def cas_update(con, table, key, expected_version, **cols):
+    """Optimistic concurrency: UPDATE ... SET ..., version = version+1 WHERE id=? AND version=?.
+    Returns True if applied, False if someone else changed it (caller re-reads, merges, retries -> HTTP 409/412)."""
+    sets = ', '.join(f'{k} = ?' for k in cols) + ', version = version + 1'
+    cur = con.execute(f'UPDATE {table} SET {sets} WHERE id = ? AND version = ?', (*cols.values(), key, expected_version))
+    return cur.rowcount == 1

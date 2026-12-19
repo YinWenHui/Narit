@@ -755,3 +755,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R63.1: percentiles are not composable (nor avg of p95: nights with 20 slow samples weigh like days with 200). Store per-hour log-binned histograms (4.7 % bins) → merge by SUM(n) per bin, cumulative window → p95 112 vs 111 s. Same idea as t-digest / HDR histogram / Prometheus histograms. Compression grows with sample count.
 - R63.2: without statistics SQLite prefers equality index idx_mode (matches 95 % rows): 26 ms. ANALYZE writes sqlite_stat1 → range on t chosen: 0.08 ms (300×). Run ANALYZE / PRAGMA optimize after bulk loads; PostgreSQL autovacuum analyze; check EXPLAIN on real data distribution.
 - R63.3: COUNT(DISTINCT) per day is not additive (2100 vs 1377). Keep a composable sketch: exact bitset per day for small domains (2048 strips = 256 B), HyperLogLog for large ones.
+
+## R64 (stream B) back end cycle 7, harder
+- R64.1 Erlang C: a = 2.4 Erlang; "ceil(load)" = 3 workers gives rho 80 %, p99 wait 556 ms. Need 5 (rho 48 %, p99 75 ms); DES sim agrees (76 ms). A 2x burst with 5 workers gives p99 1.8 s, so it needs a queue cap/shedding or autoscale. OK.
+- R64.2 hedged requests: hedge at p95 cuts p99 from 451 ms to 60 ms for about 5 % extra load. Only for idempotent reads, cancel the loser. Too eager doubles load. OK.
+- R64.3 optimistic concurrency: naive full-row write lost A's gain. With UPDATE ... WHERE version=?, B gets rowcount 0, i.e. HTTP 412, re-reads and retries, giving (1.05, 0.3, v3). OK.
+
+## Round 65 (stream A, 19 Dec 22:39 UTC) — front end, cycle 7 (harder) — test `code/r65_test.js` (node)
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 65 | R65.1 | WCAG contrast of alarm colours on dark theme | harder (cycle 7) | ~2 min (1 test fix) | 3 | fe_kit.relLum/contrast/bestText (new) |
+| 65 | R65.2 | multi-level min-max pyramid for zoom | harder | ~2 min (1 memory fix) | 3 | fe_kit.MinMaxPyramid (new) |
+| 65 | R65.3 | fast tooltip hit-test on 50 k points | harder | ~2 min (1 speed fix) | 3 | fe_kit.GridIndex (new) |
+
+- R65.1: contrast = (L1+0.05)/(L2+0.05) with sRGB relative luminance; text needs ≥ 4.5, icons/graphics ≥ 3. Red #c62828 on #1e1e1e = 2.97 (fails even graphics) → lighter red for text, or white text on red badge (5.6). Combine with R35.3 colour-blind check + icon/shape, never colour alone.
+- R65.2: level k = min/max over 2^k samples; choose coarsest level with ≤ 2000 buckets → full 4 M range uses level 12 (1024 pts), spike = 9 visible at every zoom, query < 1 ms. Fix: level 0 copied the raw array → share it (extra memory 2× raw, not 4×).
+- R65.3: uniform grid (16 px cells), search cells within 5 px radius. String keys "i,j" gave 9×; numeric key i*65536+j → 14×, identical results. Rebuild grid on zoom/pan (or index in data space).
