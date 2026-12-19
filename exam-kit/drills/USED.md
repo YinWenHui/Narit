@@ -68,3 +68,9 @@ R23.3 event index choice (none/(t)/(layer,t)/covering) + partial index for rare 
 R24.1 API v1->v2 breaking changes, response vs request direction, /v2 + Deprecation/Sunset
 R24.2 idempotency keys + body hash in same txn, 278 retries -> 1000 rows, 422 on reuse
 R24.3 circuit breaker 600 -> 14 calls during outage, jittered exponential backoff
+R25.1 1 ev/s rate plot: 1-s bins mostly empty → adaptive N≥100 bins + Poisson 68 % band
+R25.2 LTTB downsample 200k→2000 keeps 1-sample spike vs stride subsampling
+R25.3 alarm flood UI: dedupe (channel,rule) window, unacked>severity>recent sort, toast cap + rate limit
+R26.1 conformal band per regime (eclipse/sun) vs Gaussian global sd, coverage + 0.5 C fault
+R26.2 fault isolation PCA vs RBC vs conditional: tie, isolatable fault size table
+R26.3 BOCPD Poisson-Gamma on 1/s counts, -30 % detected 280 s, no post-change rate needed

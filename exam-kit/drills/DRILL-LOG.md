@@ -304,3 +304,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R24.3 (8 pts)** The partner delivery API is down for 5 minutes. Your poller retries every 0.5 s. What's wrong and what do you build?
 - Answer ‹V›: naive polling hits the failing service 600 times in the outage (and every client does it together). Circuit breaker (open after 5 failures, half-open trial every 30 s) → 14 calls, recovery 2 s after the outage ends; plus exponential backoff with full jitter (0.4, 0.8, 0.8, 1.0, 4.1, 6.5 s …) to avoid a thundering herd. Alert on breaker "open" state.
 - Lesson R24: back-end answers at senior level = contracts (versioning), exactly-once effects (idempotency), and failure isolation (breaker, backoff, bulkheads).
+| 25 | R25.1 | front end: low-rate adaptive bins + Poisson band | hard (cycle 3) | ~3 min | 3 | fe_kit.js adaptiveRate/poissonCI (new) |
+| 25 | R25.2 | front end: LTTB downsampling | hard (cycle 3) | ~2 min | 3 | fe_kit.js lttb (new) |
+| 25 | R25.3 | front end: alarm flood UI model | hard (cycle 3) | ~2 min | 3 | fe_kit.js AlarmView (new) |
+
+## Round 25 (19 Dec 17:58 UTC, stream B) front end cycle 3 — new `code/fe_kit.js`, test `code/r25_test.js` (node)
+**R25.1 (10 pts)** The quiet trigger rate is ~1 ev/s. The live rate plot with 1-s bins looks like noise. Redesign it so a 30 % drop is visible, with honest error bars.
+- Answer ‹V›: 1-s bins: 1567/3600 empty. Adaptive bins (grow until N ≥ 100 or 600 s) + Poisson 68 % interval (Gehrels approx; n=100 → 90.0–110.6): 31 bins, rate 0.98 → 0.72 /s visible, band ±11 %. Show bin width on the x-axis (steps, not points); pair with the Poisson CUSUM alarm (R18.1) for detection.
+**R25.2 (8 pts)** Plot 200 k HK samples in a 2000-pixel chart without hiding a single-sample spike (SEU).
+- Answer ‹V›: LTTB (Largest-Triangle-Three-Buckets) keeps max 8.00 (spike); stride subsampling every 100 shows max 1.02 (spike lost). Min-max decimation (stream_kit.minmax_decimate) also keeps it; LTTB looks closer to the line shape. Do it server-side for big ranges, client-side for live.
+**R25.3 (10 pts)** A chattering strip raises 400 alarms in 200 s and hides a critical HV trip. Design the alarm list + pop-ups.
+- Answer ‹V›: dedupe by (channel, rule) within 300 s → 1 row with count 400; sort unacked → severity → most recent → HV_L2 critical on top; acked strip7 to the bottom; pop-ups max 3, non-critical rate-limited to 1/10 s (383 suppressed), critical always shown. Plus shelving (R4.3) for known-bad strip.
+- Lesson R25: front-end cycle 3 = statistics-aware display (low counts, error bands), downsampling that keeps extremes, and alarm UX that protects the critical one from the flood.
+| 26 | R26.1 | AI: conformal prediction band, heteroscedastic HK | harder (cycle 3) | ~3 min | 3 | ai_edge_kit.conformal_threshold (new) |
+| 26 | R26.2 | AI: fault isolation PCA vs RBC vs conditional, isolatable size | harder | ~5 min (hypothesis failed, reframed) | 4 | ai_edge_kit.isolate_fault (new, 3 methods) |
+| 26 | R26.3 | AI: Bayesian online changepoint on 1 trigger/s counts | harder | ~2 min | 2 | ai_edge_kit.bocpd_poisson (new) |
+
+## Round 26 (19 Dec 18:04 UTC) AI algorithms cycle 3, harder — solver `code/r26.py` (lunar orbit, ~1 trigger/s)
+**R26.1 (8 pts)** An orbit-profile model predicts detector temperature; noise is ±0.05 °C in eclipse and ±0.4 °C in sunlight (assumed). Build an anomaly band with guaranteed ~99.9 % coverage that still catches a 0.5 °C fault in eclipse.
+- Answer ‹V›: Gaussian global-σ band: coverage only 99.10 % (tails are not Gaussian) and ±0.99 °C in eclipse → misses 0.5 °C. Split conformal on |residual| (finite-sample quantile ⌈(n+1)(1−α)⌉): 100 % coverage but ±1.28 °C. Conformal on residual / phase scale (normalised): 99.97 % coverage and ±0.16 °C in eclipse → fault caught. Lesson: calibrate the band per regime; conformal gives the coverage guarantee without a distribution assumption (needs exchangeable calibration data).
+**R26.2 (8 pts)** A multichannel (PCA) detector alarms. Which channel is faulty? Compare PCA contribution, reconstruction-based contribution (RBC) and conditional (predict each channel from the others).
+- Answer ‹V›: my hypothesis "PCA contribution smears, others fix it" did NOT reproduce here: all three tie (2 distinct factors: 78–80 % at 0.2σ bias, ~100 % at 0.4σ; one dominant factor: 35–38 % at 0.2σ, 57 % at 0.4σ, 95–98 % at 0.8σ). Real answer: isolation accuracy is set by fault size vs residual noise and channel redundancy → quote an "isolatable fault size", then confirm with per-channel tests or redundant sensors. (Smearing does appear in some data, e.g. B5 blueprint; RBC is the standard fix ‹U: Alcala & Qin 2009 from memory›.)
+**R26.3 (8 pts)** Quiet trigger ~1/s in 10-s bins; the rate drops 30 % at an unknown time to an unknown new level. Detect without tuning to the new rate.
+- Answer ‹V›: Bayesian online changepoint (Adams & MacKay 2007), Poisson likelihood with Gamma prior, hazard 1/500 bins: run length resets at bin 328 (true 300) → 280 s delay, 0 false resets before. Unlike CUSUM (R18.1) it needs no post-change rate; cost O(run length) per bin (truncate at 600).
+- Lesson R26: say what failed. A tested negative result ("methods tie, fault size dominates") is a stronger exam answer than a textbook claim.

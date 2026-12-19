@@ -84,3 +84,44 @@ def budget_triage(scores, budget_frac):
     k = int(len(scores) * budget_frac); keep = np.zeros(len(scores), bool)
     if k: keep[np.argpartition(-np.asarray(scores), k - 1)[:k]] = True
     return keep
+
+# ---- added drill round 26 (20 Dec): conformal intervals, fault isolation, Bayesian changepoint ----
+def conformal_threshold(resid_cal, alpha=0.01, scale_cal=None):
+    """Split conformal: |residual| (optionally / local scale) quantile with finite-sample correction.
+    Coverage >= 1-alpha for exchangeable data, no Gaussian assumption. Returns q; interval = pred +- q*scale."""
+    r = np.abs(np.asarray(resid_cal, float)); r = r / scale_cal if scale_cal is not None else r
+    n = r.size; k = int(np.ceil((n + 1) * (1 - alpha))); return np.sort(r)[min(k, n) - 1]
+
+def isolate_fault(Xtrain, x, method='conditional'):
+    """Which channel is faulty in sample x? 'pca': largest squared reconstruction error (can SMEAR to healthy channels);
+    'rbc': PCA reconstruction-based contribution e_j^2 / (I-P)_jj (fixes smearing, Alcala & Qin 2009 ‹U›);
+    'conditional': for each channel j predict x_j from the others (linear regression on train), largest |z| residual."""
+    Xtrain = np.asarray(Xtrain, float); mu, sd = Xtrain.mean(0), Xtrain.std(0); Z = (Xtrain - mu) / sd; z = (np.asarray(x) - mu) / sd
+    if method == 'pca':
+        U, S, Vt = np.linalg.svd(Z, full_matrices=False); k = int(np.searchsorted(np.cumsum(S**2) / np.sum(S**2), 0.95) + 1)
+        P = Vt[:k].T @ Vt[:k]; e = z - z @ P; return int(np.argmax(e**2)), e**2
+    if method == 'rbc':   # reconstruction-based contribution: normalise by how much of channel j lies in the residual space
+        U, S, Vt = np.linalg.svd(Z, full_matrices=False); k = int(np.searchsorted(np.cumsum(S**2) / np.sum(S**2), 0.95) + 1)
+        Q = np.eye(Z.shape[1]) - Vt[:k].T @ Vt[:k]; e = Q @ z; sc = e**2 / np.diag(Q); return int(np.argmax(sc)), sc
+    sc = []
+    for j in range(Z.shape[1]):
+        o = np.delete(np.arange(Z.shape[1]), j); A = np.c_[Z[:, o], np.ones(len(Z))]
+        w, *_ = np.linalg.lstsq(A, Z[:, j], rcond=None); res = Z[:, j] - A @ w
+        sc.append(abs(z[j] - np.r_[z[o], 1] @ w) / res.std())
+    return int(np.argmax(sc)), np.array(sc)
+
+def bocpd_poisson(counts, hazard=1/1000, a0=1.0, b0=1.0, rmax=600):
+    """Bayesian online changepoint detection (Adams & MacKay 2007) for Poisson counts per bin, Gamma(a0,b0) prior on rate.
+    Returns P(run length small) per bin and MAP run length. No post-change rate needed (unlike CUSUM)."""
+    from scipy.special import gammaln
+    T = len(counts); R = np.zeros(rmax + 1); R[0] = 1.0; a = np.array([a0]); b = np.array([b0])
+    p_cp = np.zeros(T); rl = np.zeros(T, int)
+    for t, x in enumerate(counts):
+        n = len(a)
+        # negative binomial predictive
+        lp = gammaln(a + x) - gammaln(a) - gammaln(x + 1) + a * np.log(b / (b + 1)) - x * np.log(b + 1)
+        pred = np.exp(lp); g = R[:n] * pred * (1 - hazard); cp = np.sum(R[:n] * pred * hazard)
+        newR = np.r_[cp, g][:rmax + 1]; newR /= newR.sum()
+        a = np.r_[a0, a + x][:rmax + 1]; b = np.r_[b0, b + 1][:rmax + 1]; R = np.zeros(rmax + 1); R[:len(newR)] = newR
+        rl[t] = int(np.argmax(newR)); p_cp[t] = newR[:10].sum()
+    return p_cp, rl

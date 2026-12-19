@@ -28,3 +28,5 @@
 | 22 | code/design_kit.py | ADDED availability (series/parallel), erlang_c, workers_for_wait | r22.py asserts |
 - R23 (19 Dec 17:55 UTC): sql_kit pick_resolution (raw/1min/1h/1d), STITCH_SQL. Tested by drills/code/r23.py.
 | 24 | code/stream_kit.py | ADDED schema_compat (direction), IdempotentIngest, CircuitBreaker, backoff_delays | r24.py asserts |
+- R25 (19 Dec 18:05 UTC): new code/fe_kit.js (poissonCI, adaptiveRate, lttb, AlarmView), browser + Node. Tested by drills/code/r25_test.js.
+| 26 | code/ai_edge_kit.py | ADDED conformal_threshold, isolate_fault (pca/rbc/conditional), bocpd_poisson | r26.py asserts; R26.2 hypothesis rejected and recorded |
