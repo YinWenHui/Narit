@@ -159,3 +159,15 @@ Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2
 **R12.3 (10 pts)** Store MATCH-like detector events (t, layer, strip x/y, ADC; 200 k events/h here) in a document DB. Design the document, check size limits, compare with relational for a filtered histogram.
 - Answer ‹V›: bucket pattern, one doc per detector per minute, columnar arrays + `fields` list, `n` precomputed: 60 docs, ≤ 100 kB each; 16 MB doc limit → ~9000 ev/s max at 60 s buckets (SEP storm → shorter buckets or rows). Histogram of layer 2, 600–1800 s: relational 11 ms vs JSON unpack 37 ms, same result. Docs win for "give me minute X" and per-bucket counts; relational/columnar (Parquet) wins for per-event filters. Index docs on (det, t0).
 - Lesson R12: DB answers score on correctness traps (gaps, late, out-of-order) more than on engine names.
+| 13 | R13.1 | back end: micro-batch writer + backpressure | hard (rot 2) | ~4 min | 4 | stream_kit.MicroBatcher (new) |
+| 13 | R13.2 | back end: atomic calib version switch | hard (rot 2) | ~2 min | 3 | stream_kit.publish_version (new) |
+| 13 | R13.3 | back end: SSE resume Last-Event-ID | hard (rot 2) | ~1 min | 2 | stream_kit.ResumableEventLog (new) |
+
+## Round 13 (19 Dec 11:12 UTC, stream B) back end rotation 2 — solver `code/r13.py`
+**R13.1 (12 pts)** In a solar particle event MATCH data arrive ×1000 (≈ 7,500 ev/s, from R11.2). The writer commits each event. What breaks, and redesign it.
+- Answer ‹V›: commit-per-row = 1,794 rows/s (fsync per commit) → falls behind 7,500 ev/s. Micro-batch (flush at 500 rows or 200 ms, one transaction, executemany) = 160,925 rows/s (×90), max added latency 200 ms. Bounded queue (capacity 1000 → 500 rejected) → backpressure: pause the reader / leave data in the durable log (Kafka offset not advanced), never drop silently. Scale: partition by APID, COPY in PG.
+**R13.2 (10 pts)** New calibration v2 must be applied to a month of L1 while the API keeps serving v1. Users must never see a mix; rollback must be instant.
+- Answer ‹V›: versioned rows PK (version, t); backfill v2 in the background (mid-backfill reads still 100 % v1); serve through VIEW joined to a `served` pointer; switch pointer in ONE transaction → 1000 rows all v2. Rollback = point back to v1. API: default current, `?calib=v1` pinned for reproducible papers. (PG: same with a view or table rename in one txn.)
+**R13.3 (8 pts)** Operators' browsers drop the SSE stream (Wi-Fi, laptop sleep). On reconnect they must not miss alarms.
+- Answer ‹V›: event ids + Last-Event-ID header; server ring of last 600 events: gone 50 s → replay 50 (ids 951–1000); gone 15 min → 'resync' (409/410): client loads REST snapshot (with its last id) then subscribes. Alarms also persisted in DB (state = source of truth, stream = notification).
+- Lesson R13: back-end rotation-2 marks = throughput under burst (batching, backpressure), safe reprocessing (versioned + atomic switch), and reconnect semantics (ids, replay, resync).

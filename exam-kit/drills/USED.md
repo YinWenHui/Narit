@@ -35,3 +35,6 @@ R11.3 3-day delivery outage + SEP burst: backlog drain vs capacity + FMEA ranked
 R12.1 avg-of-avg bug with link dropout; n/sum/sumsq/min/max rollup + late-window refresh
 R12.2 latest-value upsert WHERE excluded.t > latest.t vs INSERT OR REPLACE
 R12.3 NoSQL bucket pattern per minute vs relational events, 16 MB limit, json_each histogram
+R13.1 SEP x1000 burst: commit-per-row vs micro-batch (size/time flush), bounded queue backpressure
+R13.2 reprocess new calib while serving: versioned rows + atomic view switch, rollback, pinned API
+R13.3 SSE reconnect Last-Event-ID: replay from ring vs resync (snapshot + subscribe)

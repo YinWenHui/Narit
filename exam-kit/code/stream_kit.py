@@ -131,3 +131,49 @@ class AlertSuppressor:
         if prev is None or self.RANK[sev] > self.RANK[prev[1]] or t - prev[0] >= self.w:
             self.last[k] = (t, sev); return True
         self.suppressed += 1; return False
+
+
+# ---------------------------------------------------------------- drill R13 helpers
+class MicroBatcher:
+    """Bounded queue + micro-batch writer (drill R13.1). Flush when `max_rows` collected or oldest row waited
+    `max_wait_s`. put() returns False when the queue is full -> caller applies backpressure (slow/stop the
+    reader, never drop silently). write_fn(rows) does ONE transaction per batch."""
+    def __init__(self, write_fn, max_rows=500, max_wait_s=0.2, capacity=50_000):
+        self.w, self.n, self.wait, self.cap = write_fn, max_rows, max_wait_s, capacity
+        self.buf, self.t0, self.rejected, self.batches, self.max_lat = [], None, 0, 0, 0.0
+    def put(self, row, now):
+        if len(self.buf) >= self.cap: self.rejected += 1; return False
+        if not self.buf: self.t0 = now
+        self.buf.append(row)
+        if len(self.buf) >= self.n or now - self.t0 >= self.wait: self.flush(now)
+        return True
+    def tick(self, now):
+        if self.buf and now - self.t0 >= self.wait: self.flush(now)
+    def flush(self, now):
+        if not self.buf: return
+        self.max_lat = max(self.max_lat, now - self.t0); self.w(self.buf); self.batches += 1; self.buf = []
+
+class ResumableEventLog:
+    """SSE/WebSocket resume (drill R13.3): server keeps the last `keep` events with monotonically increasing ids.
+    Client reconnects with Last-Event-ID. If still in the buffer -> replay missed events; if too old ->
+    ('resync', None): client must reload a snapshot (REST) then subscribe from snapshot's id (HTTP 409/410)."""
+    def __init__(self, keep=1000): self.keep = keep; self.buf = []; self.next_id = 1
+    def append(self, data):
+        self.buf.append((self.next_id, data)); self.next_id += 1
+        if len(self.buf) > self.keep: self.buf.pop(0)
+        return self.next_id - 1
+    def resume(self, last_id):
+        if last_id is None: return 'live', []
+        if not self.buf or last_id >= self.buf[-1][0]: return 'ok', []
+        if last_id < self.buf[0][0] - 1: return 'resync', None
+        return 'ok', [e for e in self.buf if e[0] > last_id]
+
+def publish_version(con, table, version):
+    """Atomic switch of the served calibration/processing version (drill R13.2): readers query the VIEW
+    `<table>_current`; the switch is one transaction, so a reader sees all-old or all-new, never mixed."""
+    with con:
+        con.execute("CREATE TABLE IF NOT EXISTS served(tbl TEXT PRIMARY KEY, version TEXT)")
+        con.execute("INSERT INTO served VALUES (?, ?) ON CONFLICT(tbl) DO UPDATE SET version = excluded.version", (table, version))
+        con.execute(f"DROP VIEW IF EXISTS {table}_current")
+        con.execute(f"CREATE VIEW {table}_current AS SELECT d.* FROM {table} d JOIN served s "
+                    f"ON s.tbl = '{table}' AND d.version = s.version")
