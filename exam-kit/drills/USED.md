@@ -186,3 +186,9 @@ R63.3 weekly distinct active strips: sum of daily COUNT DISTINCT 2100 (wrong) vs
 R64.1 M/M/c (Erlang C) sizing of event-query API: 30 req/s x 80 ms, naive c=3 p99 wait 556 ms, need c=5 (p99 75 ms, sim 76 ms); 2x burst p99 1.8 s
 R64.2 hedged archive reads: p99 451 ms (3 % stragglers) -> hedge at p95 60 ms for 4.9 % extra load; hedge at 10 ms = +99 % load
 R64.3 lost update on calibration row (last-write-wins) vs optimistic concurrency version/ETag CAS -> 412 + re-read retry
+R65.1 WCAG contrast on dark ops theme #1e1e1e: alarm red 2.97 / grey 2.76 fail, green 3.25 only UI-graphic pass, amber 7.3 ok; white on red badge 5.6
+R65.2 min-max pyramid 4 M samples: any zoom ≤ 2000 pts in < 1 ms, 1-sample spike kept at all levels, +2x raw memory
+R65.3 tooltip nearest point among 50 k on canvas: uniform grid index (numeric keys) 14x faster than linear, same answers
+R66.1 confident learning on 8 % noisy beam-test labels: est 7.7 %, flag precision ~79 %, GBDT accuracy unchanged (robust to symmetric noise)
+R66.2 sim->flight covariate shift: domain classifier importance weights estimate flight accuracy (closer than sim holdout), ESS
+R66.3 GMM+BIC population count on (dE/dx, E_BGO): picks k=2, 3 % electrons swallowed although purity 0.975
