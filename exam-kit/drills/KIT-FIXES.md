@@ -56,3 +56,5 @@
 | 50 | code/pipeline_kit.py | ADDED QF bitmask + QF_SQL, unwrap_frame_count (ERT-assisted), hash_chain/verify_chain | r50.py asserts |
 - R51 (19 Dec 21:12 UTC): gnc_kit wahba_svd, periapsis_raise_dv, rocket_mass, gravity_gradient_torque. Note: wheel_saturation_time returns SECONDS. Tested by drills/code/r51.py.
 | 52 | code/design_kit.py | ADDED tco, quorum_stale (Monte Carlo), shed_plan | r52.py asserts |
+- R53 (19 Dec 21:22 UTC): sql_kit DAILY_MV_DDL (trigger-maintained view), TOPN_WINDOW_SQL, TOPN_CORRELATED_SQL. Tested by drills/code/r53.py.
+| 54 | code/stream_kit.py | ADDED MIGRATION_STEPS (expand/contract), drr, span_breakdown | r54.py asserts |

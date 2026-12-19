@@ -218,3 +218,31 @@ P95_SQL = """
 WITH r AS (SELECT day, v, ROW_NUMBER() OVER (PARTITION BY day ORDER BY v) AS k, COUNT(*) OVER (PARTITION BY day) AS n FROM m)
 SELECT day, v AS p95 FROM r WHERE k = CAST(0.95 * n + 0.999999 AS INT) ORDER BY day;"""
 # PostgreSQL: percentile_disc(0.95) WITHIN GROUP (ORDER BY v); DuckDB: quantile_disc(v, 0.95)
+
+
+# ---------------------------------------------------------------- drill R53 SQL
+DAILY_MV_DDL = """
+CREATE TABLE ev(id INTEGER PRIMARY KEY, t REAL, layer INT, e REAL);
+CREATE TABLE daily(day INT, layer INT, n INT, s REAL, PRIMARY KEY(day, layer));
+-- incremental materialised view: triggers keep daily counts/sums exact on INSERT, DELETE and UPDATE (late data, reprocessing)
+CREATE TRIGGER ev_ai AFTER INSERT ON ev BEGIN
+  INSERT INTO daily VALUES (CAST(NEW.t/86400 AS INT), NEW.layer, 1, NEW.e)
+  ON CONFLICT(day, layer) DO UPDATE SET n = n + 1, s = s + excluded.s; END;
+CREATE TRIGGER ev_ad AFTER DELETE ON ev BEGIN
+  UPDATE daily SET n = n - 1, s = s - OLD.e WHERE day = CAST(OLD.t/86400 AS INT) AND layer = OLD.layer; END;
+CREATE TRIGGER ev_au AFTER UPDATE OF t, layer, e ON ev BEGIN
+  UPDATE daily SET n = n - 1, s = s - OLD.e WHERE day = CAST(OLD.t/86400 AS INT) AND layer = OLD.layer;
+  INSERT INTO daily VALUES (CAST(NEW.t/86400 AS INT), NEW.layer, 1, NEW.e)
+  ON CONFLICT(day, layer) DO UPDATE SET n = n + 1, s = s + excluded.s; END;"""
+
+TOPN_WINDOW_SQL = """
+SELECT day, layer, strip, n FROM (
+  SELECT day, layer, strip, n, ROW_NUMBER() OVER (PARTITION BY day, layer ORDER BY n DESC, strip) AS rk
+  FROM (SELECT CAST(t/86400 AS INT) day, layer, strip, COUNT(*) n FROM hits GROUP BY 1, 2, 3))
+WHERE rk <= :k ORDER BY day, layer, n DESC, strip;"""
+
+TOPN_CORRELATED_SQL = """
+WITH c AS (SELECT CAST(t/86400 AS INT) day, layer, strip, COUNT(*) n FROM hits GROUP BY 1, 2, 3)
+SELECT day, layer, strip, n FROM c a
+WHERE (SELECT COUNT(*) FROM c b WHERE b.day = a.day AND b.layer = a.layer AND (b.n > a.n OR (b.n = a.n AND b.strip < a.strip))) < :k
+ORDER BY day, layer, n DESC, strip;"""

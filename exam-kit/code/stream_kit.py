@@ -415,3 +415,54 @@ def complete_job(db, jid, worker):
     n = db.execute("UPDATE job SET state='done', done_by=? WHERE id=? AND worker=? AND state='running'",
                    (worker, jid, worker)).rowcount
     db.commit(); return n == 1
+
+
+# ---- R54: expand/contract migration, deficit round robin, trace span breakdown ----
+MIGRATION_STEPS = [
+    # expand: additive only, old app keeps working
+    ("expand", "ALTER TABLE hk ADD COLUMN hv_volts REAL"),
+    ("dual-write", "-- new app writes hv AND hv_volts; trigger covers old app writers"),
+    ("trigger", """CREATE TRIGGER hk_sync AFTER INSERT ON hk WHEN NEW.hv_volts IS NULL
+                   BEGIN UPDATE hk SET hv_volts = NEW.hv * 0.1 WHERE rowid = NEW.rowid; END"""),
+    ("backfill", "UPDATE hk SET hv_volts = hv * 0.1 WHERE hv_volts IS NULL AND rowid BETWEEN :a AND :b"),
+    ("switch-reads", "-- deploy app v2 reading hv_volts; verify counts/checksums"),
+    ("contract", "-- after all v1 clients gone: DROP TRIGGER hk_sync; ALTER TABLE hk DROP COLUMN hv"),
+]
+
+
+def drr(queues, quantum, cost=lambda item: 1, rounds=None):
+    """Deficit round robin over per-tenant queues {tenant: [items]}. quantum: {tenant: weight}
+    (work units per round). Returns served order [(tenant, item)]."""
+    import collections
+    q = {k: collections.deque(v) for k, v in queues.items()}; deficit = {k: 0.0 for k in q}; out = []
+    r = 0
+    while any(q.values()) and (rounds is None or r < rounds):
+        for k in q:
+            if not q[k]: deficit[k] = 0; continue
+            deficit[k] += quantum[k]
+            while q[k] and cost(q[k][0]) <= deficit[k]:
+                it = q[k].popleft(); deficit[k] -= cost(it); out.append((k, it))
+        r += 1
+    return out
+
+
+def span_breakdown(spans):
+    """spans: DataFrame [trace_id, span, parent, start, end]. Self time = duration minus children
+    (union of child intervals). Returns per-span p50/p95 of self time and share of root p95 traces."""
+    import pandas as pd
+    d = spans.copy(); d['dur'] = d['end'] - d['start']
+    def child_cover(row):
+        ch = d[(d.trace_id == row.trace_id) & (d.parent == row.span)][['start', 'end']].sort_values('start').values
+        tot, cur_s, cur_e = 0.0, None, None
+        for s, e in ch:
+            if cur_e is None or s > cur_e:
+                if cur_e is not None: tot += cur_e - cur_s
+                cur_s, cur_e = s, e
+            else: cur_e = max(cur_e, e)
+        return tot + ((cur_e - cur_s) if cur_e is not None else 0)
+    d['self'] = d['dur'] - d.apply(child_cover, axis=1)
+    root = d[d.parent.isna()].set_index('trace_id')['dur']
+    slow = root[root >= root.quantile(0.95)].index
+    agg = d.groupby('span')['self'].quantile([0.5, 0.95]).unstack().rename(columns={0.5: 'p50', 0.95: 'p95'})
+    agg['share_in_slow'] = d[d.trace_id.isin(slow)].groupby('span')['self'].sum() / root[slow].sum()
+    return agg.sort_values('share_in_slow', ascending=False)

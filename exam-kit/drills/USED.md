@@ -152,3 +152,9 @@ R51.3 gravity-gradient 1.4e-4 Nm + SRP at LLO → wheels saturate 1.7 / 13 d, th
 R52.1 8-yr TCO on-prem rack (refresh yr 6) vs cloud: low egress crosses in year 8, 20 TB/month public downloads crosses in year 3
 R52.2 3 replicas (HQ/observatory/cloud), lag Exp(2 s), read 0.5 s after write: R1W1 62 % stale, R1W2 33 %, R+W>N 0 %
 R52.3 degradation ladder by priority/load: at 50 % capacity keep L0 write, alarms, live HK; shed quicklook, L1, ML, portal, reprocessing
+R53.1 incremental daily view via SQLite triggers (insert/delete/update) == recompute after late data + reprocessing
+R53.2 top-3 hot strips per layer per day: ROW_NUMBER window vs correlated count (same here: aggregate dominates)
+R53.3 HK JSON blobs: json_extract scan 54 ms vs generated column + index 0.01 ms
+R54.1 zero-downtime rename hv→hv_volts: expand + trigger for v1 writers + batched backfill + dual-write + contract (DROP COLUMN), 0 nulls/mismatches
+R54.2 partner bulk export floods API: FIFO ops done at slot 319 vs deficit round robin (weights 1:2:1) slot 38
+R54.3 trace spans: self time (minus union of children), p95 share in slowest 5 %: db_query 88 % (8 % slow queries), not render

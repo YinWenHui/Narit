@@ -634,3 +634,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R52.1: prices are placeholders ‹U› (USD 23/TB-month storage, 90/TB egress). Storage growth alone: cloud passes on-prem only in year 8; a popular public portal (20 TB/month downloads) makes cloud dearer from year 3 → egress is the hidden driver; hybrid = on-prem archive + CDN/cloud cache for portal.
 - R52.2: R + W > N guarantees overlap → no stale reads (costs latency and availability during a partition). R1W1 62 % stale 0.5 s after write. Choose per data: alarm acks / job state quorum, quicklook eventual.
 - R52.3: rank by mission priority then load: at 50 % keep L0 archive write, alarm engine, live HK (40 units). Greedy can keep a low-priority small item while dropping a higher one → state the rule explicitly in the runbook (strict priority cut-off).
+| 53 | R53.1 | DB: incremental view with triggers | harder (cycle 6) | ~3 min | 4 | sql_kit.DAILY_MV_DDL (new) |
+| 53 | R53.2 | DB: top-N per group | harder (cycle 6) | ~2 min | 3 | sql_kit TOPN_WINDOW_SQL/TOPN_CORRELATED_SQL (new) |
+| 53 | R53.3 | DB: JSON schema-on-read vs generated column | harder (cycle 6) | ~2 min | 3 | measured |
+
+## Round 53 (19 Dec 21:15 UTC, stream B) database cycle 6 — solver `code/r53.py`
+**R53.1 (12 pts)** Keep a daily count/sum per layer always up to date even with late data, deleted bad events and recalibration updates, without recomputing.
+- Answer ‹V›: insert-only would break on DELETE/UPDATE → AFTER INSERT/DELETE/UPDATE triggers adjust (n, sum) of the OLD and NEW (day, layer) keys (UPSERT for new keys). 300 k inserts with triggers 0.29 s; after 50 late rows, deleting 1/97, recalibrating layer 4 and moving rows layer 6 → 5: 28 view rows, 0 mismatches vs full recompute. Store sums, not means (R12.1); PG: trigger or Timescale continuous aggregate with refresh window.
+**R53.2 (8 pts)** Report the 3 hottest strips per layer per day.
+- Answer ‹V›: ROW_NUMBER() OVER (PARTITION BY day, layer ORDER BY n DESC, strip) ≤ 3 (tie-break by strip for deterministic output) → 105 rows; day 0 layer 1: strips 5 (2402), 11 (1236), 8. Correlated "count of better rows < k" gives identical rows, same time here (166 vs 169 ms) because the GROUP BY over 400 k hits dominates and groups have 16 rows; correlated is O(g²) per group → window wins for large groups.
+**R53.3 (8 pts)** HK arrives as JSON documents (fields change with firmware). Queries on one field are slow. Fix without losing flexibility.
+- Answer ‹V›: keep raw JSON (schema-on-read) but add a VIRTUAL generated column hv = json_extract(doc,'$.hv') + index: 54 ms scan → 0.01 ms index seek (×7500), same 279 rows. PG: jsonb + expression index or GIN. Promote stable fields to real columns; leave rare ones in JSON.
+- Lesson R53: cycle-6 DB = correctness of incremental aggregates under change, deterministic ranking queries, and hybrid JSON/relational design.
+
+## Round 54 (stream A, 19 Dec 21:22 UTC) — back end, cycle 6 (harder) — solver `code/r54.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 54 | R54.1 | zero-downtime column rename (expand/contract) | harder (cycle 6) | ~2 min | 6 | stream_kit.MIGRATION_STEPS (new) |
+| 54 | R54.2 | fair share across API tenants | harder | ~1 min | 2 | stream_kit.drr (new) |
+| 54 | R54.3 | p95 latency root cause from trace spans | harder | ~2 min | 3 | stream_kit.span_breakdown (new) |
+
+- R54.1: never rename in place while v1 runs. Expand (add hv_volts) → trigger fills it for v1 inserts → backfill in 2 500-row batches (short locks) → v2 dual-writes and reads new → contract after v1 is gone. Old reader still got hv=1206 mid-migration.
+- R54.2: one queue = head-of-line blocking (ops quicklook waits behind 300 partner jobs). Per-tenant queues + DRR with weights: ops finishes at slot 38, partner keeps 1/4 of capacity. Combine with per-tenant token bucket (R6) for admission.
+- R54.3: self time = span duration − union of child intervals (children run in parallel). db_query p50 67 ms but p95 1.86 s and 88 % of slowest-5 % time → fix the 8 % slow queries (index/plan), not render. Shares can sum > 1 because db and s3 overlap.
