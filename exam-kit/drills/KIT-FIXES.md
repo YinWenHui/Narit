@@ -58,3 +58,5 @@
 | 52 | code/design_kit.py | ADDED tco, quorum_stale (Monte Carlo), shed_plan | r52.py asserts |
 - R53 (19 Dec 21:22 UTC): sql_kit DAILY_MV_DDL (trigger-maintained view), TOPN_WINDOW_SQL, TOPN_CORRELATED_SQL. Tested by drills/code/r53.py.
 | 54 | code/stream_kit.py | ADDED MIGRATION_STEPS (expand/contract), drr, span_breakdown | r54.py asserts |
+- R55 (19 Dec 21:36 UTC): fe_kit.js calendarTicks, latestWins (AbortController + debounce), symlog/symlogInv. Tested by drills/code/r55_test.js.
+| 56 | code/ai_edge_kit.py | ADDED robust_maha (MCD), bh_reject, group_permutation_importance | r56.py asserts |

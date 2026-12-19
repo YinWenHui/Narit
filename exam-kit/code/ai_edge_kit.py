@@ -207,3 +207,35 @@ def distill(teacher, student, X_unlab, X_lab=None, y_lab=None, soft=False):
     X = X_unlab if X_lab is None else np.vstack([X_unlab, X_lab])
     y = t if X_lab is None else np.r_[t, y_lab]
     return student.fit(X, y)
+
+
+# ---- R56: contaminated training (MCD), multiple testing (BH), grouped permutation importance ----
+def robust_maha(Xtrain, X, support_fraction=0.75, seed=0):
+    """Mahalanobis distance^2 with Minimum Covariance Determinant fit (robust to anomalies inside training).
+    Returns (d2_robust, d2_classic)."""
+    from sklearn.covariance import MinCovDet, EmpiricalCovariance
+    mcd = MinCovDet(support_fraction=support_fraction, random_state=seed).fit(Xtrain)
+    emp = EmpiricalCovariance().fit(Xtrain)
+    return mcd.mahalanobis(X), emp.mahalanobis(X)
+
+
+def bh_reject(p, q=0.05):
+    """Benjamini-Hochberg FDR control: boolean reject mask."""
+    p = np.asarray(p); n = len(p); o = np.argsort(p)
+    ok = p[o] <= q * np.arange(1, n + 1) / n
+    k = np.max(np.where(ok)[0]) + 1 if ok.any() else 0
+    r = np.zeros(n, bool); r[o[:k]] = True
+    return r
+
+
+def group_permutation_importance(model, X, y, groups, score, n_rep=5, seed=0):
+    """Permute whole groups of correlated columns together. groups: {name: [col idx]}.
+    Returns {name: mean score drop}. Single-column permutation underestimates correlated features."""
+    rng = np.random.default_rng(seed); base = score(y, model.predict(X)); out = {}
+    for g, cols in groups.items():
+        drops = []
+        for _ in range(n_rep):
+            Xp = X.copy(); idx = rng.permutation(len(X)); Xp[:, cols] = X[idx][:, cols]
+            drops.append(base - score(y, model.predict(Xp)))
+        out[g] = float(np.mean(drops))
+    return out

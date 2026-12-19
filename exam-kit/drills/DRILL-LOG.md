@@ -657,3 +657,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R54.1: never rename in place while v1 runs. Expand (add hv_volts) → trigger fills it for v1 inserts → backfill in 2 500-row batches (short locks) → v2 dual-writes and reads new → contract after v1 is gone. Old reader still got hv=1206 mid-migration.
 - R54.2: one queue = head-of-line blocking (ops quicklook waits behind 300 partner jobs). Per-tenant queues + DRR with weights: ops finishes at slot 38, partner keeps 1/4 of capacity. Combine with per-tenant token bucket (R6) for admission.
 - R54.3: self time = span duration − union of child intervals (children run in parallel). db_query p50 67 ms but p95 1.86 s and 88 % of slowest-5 % time → fix the 8 % slow queries (index/plan), not render. Shares can sum > 1 because db and s3 overlap.
+| 55 | R55.1 | front end: calendar-aware ticks | harder (cycle 6) | ~3 min | 3 | fe_kit.js calendarTicks (new, closes R45 caveat) |
+| 55 | R55.2 | front end: request race, abort + debounce | harder (cycle 6) | ~3 min | 4 | fe_kit.js latestWins (new) |
+| 55 | R55.3 | front end: symlog axis | harder (cycle 6) | ~1 min | 2 | fe_kit.js symlog/symlogInv (new) |
+
+## Round 55 (19 Dec 21:29 UTC, stream B) front end cycle 6 — `code/fe_kit.js`, test `code/r55_test.js` (node)
+**R55.1 (8 pts)** Long-range plots (months–years) put ticks on odd dates. Make the axis calendar-aware in Bangkok time.
+- Answer ‹V›: for spans > ~2 months, step in months from {1, 2, 3, 6, 12, 24, 60} with ≤ 8 ticks, ticks at the 1st of the month 00:00 LOCAL (Date.UTC(y, m, 1) − zone offset), labels YYYY-MM or YYYY. 100 d → monthly 2027-04…06; 400 d → 2-monthly; 1500 d → yearly 2028…2031; every tick verified on day 1, 00:00 Bangkok.
+**R55.2 (10 pts)** Operators type a channel filter ("L" → "L3" → "L3s7"); sometimes the table shows results for an older query. Why, fix.
+- Answer ‹V›: responses arrive out of order (broad query "L" slowest) → last to ARRIVE wins = stale "rows for L". Fix: latest-wins — sequence number + AbortController aborts the previous fetch (3 requests, 2 aborted, shows "L3s7"); plus 250 ms debounce → only 1 request. Server side: cancel the DB query on client disconnect.
+**R55.3 (6 pts)** A count-rate plot on log scale hides zero-count bins (log 0 = −∞) — exactly the dropouts operators need to see.
+- Answer ‹V›: symlog y' = sign(y)·log10(1 + |y|/c) (linear near 0, log for large): 0→0, 1→0.30, 1000→3.00, −5→−0.78, exact inverse for tick labels. Or mark zero bins explicitly on a log axis.
+- Lesson R55: cycle-6 front end = calendar/time-zone correctness, async race conditions, and axis transforms that keep the important values (zeros) visible.
+
+## Round 56 (stream A, 19 Dec 21:36 UTC) — AI algorithms, cycle 6 (harder) — solver `code/r56.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 56 | R56.1 | anomalies hidden inside the training month | harder (cycle 6) | ~2 min | 3 | ai_edge_kit.robust_maha (MCD, new) |
+| 56 | R56.2 | 400-channel multiple testing | harder | ~2 min | 3 | ai_edge_kit.bh_reject (new) |
+| 56 | R56.3 | feature importance with correlated inputs | harder | ~2 min | 3 | ai_edge_kit.group_permutation_importance (new) |
+
+- R56.1: 6 % fault samples in training inflate the covariance → classic model learns the fault as normal (recall 0.06). MCD (fit on most-central 75 %) → recall 1.00, FA 0.14 %. Say: "training data is never clean; use robust estimators or trim + refit".
+- R56.2: 400 tests × 144 windows at 1e-3 → 61 false alarms/day. Bonferroni (α/400) 7/day but loses hits; BH FDR 5 % middle (18/day, 179/216). Combine with persistence (n-of-m, R18) for ops.
+- R56.3: correlated thermistors share importance (T1 0.15, T2 0.06, T3 0.32 < hv 0.41) → wrong story "HV matters most". Grouped permutation: temps 1.27. Also random-forest permutation tests unrealistic combos when columns are correlated.
+- Synthetic ‹U›.

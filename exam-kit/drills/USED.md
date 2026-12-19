@@ -158,3 +158,9 @@ R53.3 HK JSON blobs: json_extract scan 54 ms vs generated column + index 0.01 ms
 R54.1 zero-downtime rename hv→hv_volts: expand + trigger for v1 writers + batched backfill + dual-write + contract (DROP COLUMN), 0 nulls/mismatches
 R54.2 partner bulk export floods API: FIFO ops done at slot 319 vs deficit round robin (weights 1:2:1) slot 38
 R54.3 trace spans: self time (minus union of children), p95 share in slowest 5 %: db_query 88 % (8 % slow queries), not render
+R55.1 calendar-aware month/year ticks in Bangkok zone (fix of R45 caveat), ticks on the 1st 00:00 local
+R55.2 search box race: naive shows stale "L", AbortController latest-wins + debounce shows "L3s7" with 1 request
+R55.3 symlog axis for counts with zeros/negatives, exact inverse
+R56.1 training data with 6 % fault samples: classic Mahalanobis recall 0.06 vs MinCovDet (MCD) recall 1.00 at chi2 0.999
+R56.2 400 channels every 10 min: per-channel 1e-3 → 61 false alarms/day, Bonferroni 7 (164/216 hits), BH FDR 18 (179/216)
+R56.3 3 correlated thermistors: single-column permutation splits importance (each < hv), grouped permutation temps 1.27 > hv 0.42
