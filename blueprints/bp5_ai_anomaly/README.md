@@ -1,5 +1,5 @@
 # B5 Space-AI anomaly detection blueprint (telemetry + FDIR)
-Status: tested 2026-12-19, 10/10 pytest pass (includes the PyTorch LSTM). Runtime ≈ 15 s on CPU. Data = synthetic MATCH-like HK (ASSUMED values). Plot: `b5_detectors.png`.
+Status: tested 2026-12-19, 11/11 pytest pass (includes the PyTorch LSTM). Runtime ≈ 15 s on CPU. Data = synthetic MATCH-like HK (ASSUMED values). Plot: `b5_detectors.png`.
 Theory, formulas, the general detector chooser and practice questions are in EXAM-PACK **S1**. This folder adds runnable, side-by-side evidence.
 
 ## Use when the question says
@@ -11,6 +11,9 @@ pip install numpy scikit-learn matplotlib torch     # torch optional: python ai_
 python ai_anomaly.py        # scoreboard + FDIR log + plot
 pytest -q test_ai.py
 ```
+
+## Full-stack bridge
+`python push_alerts.py http://localhost:8000` posts the 6 FDIR alerts to the B3 API so the dashboard shows them (`bash ../demo_fullstack.sh` does everything). Screenshot `fullstack_alerts.png`: the bus-voltage dip produced 31 per-sample limit alerts but 1 FDIR alert → argue for episode grouping and an alarm budget.
 
 ## Setup (say this in the answer)
 Train on a **nominal** day (no anomalies), test on a **faulty** day with 6 injected anomalies: spike (temp_elec), slow drift (temp_det, +9 °C over 83 min, stays inside limits), stuck sensor (hv_bias), bus-voltage dip, SEP count-rate burst, correlated fault (current + elec temp up together, each within limits). 10 s cadence, 24 h, lunar-orbit thermal cycle 127.5 min.

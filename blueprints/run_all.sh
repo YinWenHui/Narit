@@ -12,7 +12,7 @@ step "B3 api    pytest"           bash -c "cd bp3_backend && $PY -m pytest -q te
 if command -v node >/dev/null && node -e "require('playwright')" 2>/dev/null || [ -n "$NODE_PATH" ]; then
   (cd bp3_backend && DB_PATH=/tmp/bp_live.db SEED=1 $PY -m uvicorn app:app --port 8000 >/tmp/bp_uv.log 2>&1 & echo $! >/tmp/bp_uv.pid); sleep 4
   step "B4 ui     playwright"       node bp4_frontend/test_dashboard.js
-  kill "$(cat /tmp/bp_uv.pid)" 2>/dev/null; rm -f /tmp/bp_live.db
+  kill "$(cat /tmp/bp_uv.pid)" 2>/dev/null; rm -f /tmp/bp_live.db*
 else skip "B4 ui" "node+playwright not found: open dashboard.html and click Load sample data"; fi
 step "B5 ai     pytest"           bash -c "cd bp5_ai_anomaly && $PY -m pytest -q test_ai.py"
 step "B6 py     pytest"           bash -c "cd bp6_coding/python && $PY -m pytest -q test_tasks.py"

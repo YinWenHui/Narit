@@ -18,12 +18,20 @@ Complements (does not repeat) the exam kit: `exam-kit/EXAM-PACK.md` (theory shee
 | write a program/function, algorithm, complexity, C#, LINQ, bits, checksum, เขียนโปรแกรม | **B6** `bp6_coding/` | `pytest -q bp6_coding/python` · `dotnet run` in `bp6_coding/csharp` | Py 18/18, C# 20/20 |
 | plot given values, calibration, spectra, packets hex, quaternion, orbit, light curve | exam-kit (not here) | see EXAM-PACK router | — |
 
+Full-stack demo in one command: `bash demo_fullstack.sh` → API seeded with 24 h of HK, AI/FDIR alerts pushed in, dashboard at http://localhost:8000.
+Not a blueprint question (calibration, calc, plot, orbit, astro, MATCH facts, essay)? `bp.py` now hands over to the exam-kit router and prints the EXAM-PACK sheet + command (all 33 mock questions route sensibly).
+
 Whole library: `bash run_all.sh` (all PASS on 19 Dec; optional parts skip cleanly if node/dotnet/torch are missing).
 
 ## Exam-morning flow with Claude (paste)
 > I have an exam question. Use the NARIT blueprint library INDEX.md routing. Pick the blueprint(s), then write a near-final answer: restate + ASSUMED numbers; the blueprint's answer skeleton filled for this question; a Mermaid diagram if it is a design question; runnable code adapted from the blueprint with a tiny test and its output; 3 risks; 2-line summary. Mark guesses ‹U›. Keep it under 1 page unless the question asks for more. Question: …
 
 Add-ons: "in Thai with English technical terms" · "C# instead of Python" · "shorter: 5 bullets" · "add the SQL" · "add the API endpoint" · "add the dashboard piece".
+
+## Worked answers (built from the blueprints, real numbers)
+- `answers/W1_health_monitoring_design.md` — AI-assisted health monitoring for MATCH (15 pts)
+- `answers/W2_data_warehouse.md` — data warehouse L0–L3 + dashboards (16 pts)
+- `answers/W3_6month_prototype_plan_TH.md` — แผนพัฒนาต้นแบบ 6 เดือน (Thai, Gantt)
 
 ## What each blueprint gives you
 - **B1** generator for a full design answer (requirements, E/M/A Mermaid, layer table, computed sizing with downlink fit, FMEA, checklist, summary) for 4 profiles: payload (MATCH-like), observatory, ML platform, IoT/factory. Templates: generic flowchart + packet-to-alert sequence diagram.

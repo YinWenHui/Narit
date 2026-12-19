@@ -1,5 +1,5 @@
 # B3 Back end blueprint: telemetry ingest + query API (FastAPI, Flask alt)
-Status: tested 2026-12-19, 10/10 pytest pass (FastAPI 9 + Flask 1), plus a live uvicorn run driven by the B4 dashboard.
+Status: tested 2026-12-19, 12/12 pytest pass (FastAPI 11 + Flask 1), plus a live uvicorn run driven by the B4 dashboard.
 
 ## Use when the question says
 build an API / back end / REST service · ingest packets or telemetry · serve data to a dashboard · microservice · FastAPI / Flask
@@ -23,7 +23,7 @@ pytest -q test_app.py test_flask.py
 | GET | /telemetry/latest | last value per channel |
 | GET | /stats | `?channel&bucket=3600` min/avg/max per bucket |
 | GET | /anomalies | limit + rolling-median robust z + stuck detection on the fly |
-| GET/POST | /alerts, /alerts/{id}/ack | unacknowledged alerts, acknowledge |
+| GET/POST | /alerts, /alerts/{id}/ack | list alerts; external detectors (B5 `push_alerts.py`) POST alerts; acknowledge |
 | GET | /stream | Server-Sent Events (live push) |
 | GET | / | serves the B4 dashboard (same origin) |
 
@@ -47,6 +47,9 @@ flowchart LR
 - Stateless API + DB = horizontal scaling behind a load balancer; heavy work (ML scoring) goes to a worker queue (e.g. Celery/RQ, ASSUMED choice) not the request path.
 - Security (to mention): auth token / OAuth2 on ingest, HTTPS, rate limit, CORS restricted to the dashboard origin in production (here `*` for offline demo), audit log on alert ack.
 - Swap SQLite → PostgreSQL by changing the connection (B2 has the PG schema + queries).
+
+## Bug found and fixed (19 Dec, round 2)
+One SQLite connection shared by FastAPI's thread pool returned random 404s when the dashboard fetched 6 channels at once. Fix: one connection per thread (`threading.local`, WAL). Regression test `test_concurrent_reads_are_consistent`. Exam line: "sync endpoints run in a thread pool, so DB connections must be per-thread or pooled".
 
 ## Known limits (honest)
 - Single process, synchronous SQLite: fine for a demo; production = PostgreSQL + connection pool.

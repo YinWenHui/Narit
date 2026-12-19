@@ -65,3 +65,20 @@ def test_stream_sse():
     with c.stream("GET", "/stream", params={"n": 2, "interval": 0}) as r:
         body = "".join(r.iter_text())
     assert body.count("data: ") == 2
+
+
+def test_post_alerts_from_ai():
+    j = c.post("/alerts", json=[{"t": 1798800000, "channel": "temp_det_C", "value": 9.1, "rule": "AI CUSUM drift", "severity": "warning"}]).json()
+    assert j == {"inserted": 1}
+    assert any(a["rule"] == "AI CUSUM drift" for a in c.get("/alerts", params={"limit": 1000}).json())
+    assert c.post("/alerts", json=[{"t": 1, "channel": "nope", "rule": "x"}]).status_code == 404
+    assert c.post("/alerts", json=[{"t": 1, "channel": "bus_V", "rule": "x", "severity": "panic"}]).status_code == 422
+
+
+def test_concurrent_reads_are_consistent():
+    """Regression: one shared SQLite connection gave wrong 404s when the dashboard fetched 6 channels at once."""
+    from concurrent.futures import ThreadPoolExecutor
+    names = [x["name"] for x in c.get("/channels").json()][:6] * 5
+    with ThreadPoolExecutor(12) as ex:
+        res = list(ex.map(lambda n: (n, c.get("/telemetry", params={"channel": n, "limit": 100000})), names))
+    assert all(r.status_code == 200 and r.json()["channel"] == n and len(r.json()["v"]) >= 8640 for n, r in res)

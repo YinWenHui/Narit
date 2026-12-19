@@ -23,3 +23,15 @@ def test_fdir_actions():
 def test_lstm():
     pytest.importorskip("torch")
     r, fa = det(A.m7_lstm); assert r["dip"] is not None and fa <= 2
+
+
+def test_bridge_alerts_to_api():
+    import os, sys, tempfile
+    os.environ["DB_PATH"] = os.path.join(tempfile.mkdtemp(), "b.db"); os.environ["SEED"] = "1"
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bp3_backend"))
+    from fastapi.testclient import TestClient
+    import app, push_alerts
+    al = push_alerts.build_alerts(); assert 5 <= len(al) <= 8
+    c = TestClient(app.app); assert c.post("/alerts", json=al).json() == {"inserted": len(al)}
+    rules = [a["rule"] for a in c.get("/alerts", params={"limit": 1000}).json()]
+    assert any("CUSUM" in r for r in rules) and any("stuck" in r for r in rules)

@@ -18,12 +18,20 @@ Complements (does not repeat) the exam kit: `exam-kit/EXAM-PACK.md` (theory shee
 | write a program/function, algorithm, complexity, C#, LINQ, bits, checksum, เขียนโปรแกรม | **B6** `bp6_coding/` | `pytest -q bp6_coding/python` · `dotnet run` in `bp6_coding/csharp` | Py 18/18, C# 20/20 |
 | plot given values, calibration, spectra, packets hex, quaternion, orbit, light curve | exam-kit (not here) | see EXAM-PACK router | — |
 
+Full-stack demo in one command: `bash demo_fullstack.sh` → API seeded with 24 h of HK, AI/FDIR alerts pushed in, dashboard at http://localhost:8000.
+Not a blueprint question (calibration, calc, plot, orbit, astro, MATCH facts, essay)? `bp.py` now hands over to the exam-kit router and prints the EXAM-PACK sheet + command (all 33 mock questions route sensibly).
+
 Whole library: `bash run_all.sh` (all PASS on 19 Dec; optional parts skip cleanly if node/dotnet/torch are missing).
 
 ## Exam-morning flow with Claude (paste)
 > I have an exam question. Use the NARIT blueprint library INDEX.md routing. Pick the blueprint(s), then write a near-final answer: restate + ASSUMED numbers; the blueprint's answer skeleton filled for this question; a Mermaid diagram if it is a design question; runnable code adapted from the blueprint with a tiny test and its output; 3 risks; 2-line summary. Mark guesses ‹U›. Keep it under 1 page unless the question asks for more. Question: …
 
 Add-ons: "in Thai with English technical terms" · "C# instead of Python" · "shorter: 5 bullets" · "add the SQL" · "add the API endpoint" · "add the dashboard piece".
+
+## Worked answers (built from the blueprints, real numbers)
+- `answers/W1_health_monitoring_design.md` — AI-assisted health monitoring for MATCH (15 pts)
+- `answers/W2_data_warehouse.md` — data warehouse L0–L3 + dashboards (16 pts)
+- `answers/W3_6month_prototype_plan_TH.md` — แผนพัฒนาต้นแบบ 6 เดือน (Thai, Gantt)
 
 ## What each blueprint gives you
 - **B1** generator for a full design answer (requirements, E/M/A Mermaid, layer table, computed sizing with downlink fit, FMEA, checklist, summary) for 4 profiles: payload (MATCH-like), observatory, ML platform, IoT/factory. Templates: generic flowchart + packet-to-alert sequence diagram.
@@ -184,7 +192,7 @@ SQL vs NoSQL arguments and Mongo examples: see EXAM-PACK S6 (not repeated here).
 ---
 <!-- file: bp3_backend/README.md -->
 # B3 Back end blueprint: telemetry ingest + query API (FastAPI, Flask alt)
-Status: tested 2026-12-19, 10/10 pytest pass (FastAPI 9 + Flask 1), plus a live uvicorn run driven by the B4 dashboard.
+Status: tested 2026-12-19, 12/12 pytest pass (FastAPI 11 + Flask 1), plus a live uvicorn run driven by the B4 dashboard.
 
 ## Use when the question says
 build an API / back end / REST service · ingest packets or telemetry · serve data to a dashboard · microservice · FastAPI / Flask
@@ -208,7 +216,7 @@ pytest -q test_app.py test_flask.py
 | GET | /telemetry/latest | last value per channel |
 | GET | /stats | `?channel&bucket=3600` min/avg/max per bucket |
 | GET | /anomalies | limit + rolling-median robust z + stuck detection on the fly |
-| GET/POST | /alerts, /alerts/{id}/ack | unacknowledged alerts, acknowledge |
+| GET/POST | /alerts, /alerts/{id}/ack | list alerts; external detectors (B5 `push_alerts.py`) POST alerts; acknowledge |
 | GET | /stream | Server-Sent Events (live push) |
 | GET | / | serves the B4 dashboard (same origin) |
 
@@ -232,6 +240,9 @@ flowchart LR
 - Stateless API + DB = horizontal scaling behind a load balancer; heavy work (ML scoring) goes to a worker queue (e.g. Celery/RQ, ASSUMED choice) not the request path.
 - Security (to mention): auth token / OAuth2 on ingest, HTTPS, rate limit, CORS restricted to the dashboard origin in production (here `*` for offline demo), audit log on alert ack.
 - Swap SQLite → PostgreSQL by changing the connection (B2 has the PG schema + queries).
+
+## Bug found and fixed (19 Dec, round 2)
+One SQLite connection shared by FastAPI's thread pool returned random 404s when the dashboard fetched 6 channels at once. Fix: one connection per thread (`threading.local`, WAL). Regression test `test_concurrent_reads_are_consistent`. Exam line: "sync endpoints run in a thread pool, so DB connections must be per-thread or pooled".
 
 ## Known limits (honest)
 - Single process, synchronous SQLite: fine for a demo; production = PostgreSQL + connection pool.
@@ -265,7 +276,7 @@ web page / dashboard / visualise telemetry / HMI / operator display / live monit
 ---
 <!-- file: bp5_ai_anomaly/README.md -->
 # B5 Space-AI anomaly detection blueprint (telemetry + FDIR)
-Status: tested 2026-12-19, 10/10 pytest pass (includes the PyTorch LSTM). Runtime ≈ 15 s on CPU. Data = synthetic MATCH-like HK (ASSUMED values). Plot: `b5_detectors.png`.
+Status: tested 2026-12-19, 11/11 pytest pass (includes the PyTorch LSTM). Runtime ≈ 15 s on CPU. Data = synthetic MATCH-like HK (ASSUMED values). Plot: `b5_detectors.png`.
 Theory, formulas, the general detector chooser and practice questions are in EXAM-PACK **S1**. This folder adds runnable, side-by-side evidence.
 
 ## Use when the question says
@@ -277,6 +288,9 @@ pip install numpy scikit-learn matplotlib torch     # torch optional: python ai_
 python ai_anomaly.py        # scoreboard + FDIR log + plot
 pytest -q test_ai.py
 ```
+
+## Full-stack bridge
+`python push_alerts.py http://localhost:8000` posts the 6 FDIR alerts to the B3 API so the dashboard shows them (`bash ../demo_fullstack.sh` does everything). Screenshot `fullstack_alerts.png`: the bus-voltage dip produced 31 per-sample limit alerts but 1 FDIR alert → argue for episode grouping and an alarm budget.
 
 ## Setup (say this in the answer)
 Train on a **nominal** day (no anomalies), test on a **faulty** day with 6 injected anomalies: spike (temp_elec), slow drift (temp_det, +9 °C over 83 min, stays inside limits), stuck sensor (hv_bias), bus-voltage dip, SEP count-rate burst, correlated fault (current + elec temp up together, each within limits). 10 s cadence, 24 h, lunar-orbit thermal cycle 127.5 min.
@@ -386,7 +400,156 @@ cd csharp && dotnet run          # .NET 6+; PriorityQueue needs .NET 6
 1. Restate input/output + one tiny example. 2. Edge cases (empty, wrap-around, NaN, duplicates, unsorted). 3. Code (≤ 40 lines, typed names). 4. Test: 2–3 asserts including an edge case. 5. Complexity O(time), O(memory) + one line on onboard suitability (memory, determinism).
 
 ---
-<!-- example output: bp1_architecture/example_payload.md -->
+<!-- file: answers/W1_health_monitoring_design.md -->
+# W1 Worked answer: "Design an AI-assisted health-monitoring system for MATCH" (15 pts)
+Built from B1 + B2 + B3 + B5, numbers from the tested runs on synthetic data (19 Dec). Time to write in the exam: ~12 min.
+Router: `python bp.py "Design an AI-assisted health-monitoring system for MATCH"` → B5+B1.
+
+---
+
+**1. Goal and assumptions.** Detect, confirm, isolate and respond to payload faults (thermal, power, HV bias, detector) early enough to protect the instrument and the science data, without flooding operators. ASSUMED (not public ‹U›): 6 HK channels at 0.1 Hz, ~50 kbit/s downlink for 8 h/day, ground contact via the partner agency.
+
+**2. Architecture (Edge → Middleware → Application)**
+```mermaid
+flowchart LR
+  subgraph Edge[Edge: payload / OBC]
+    S[HK sensors: T, V, I, HV, rates] --> R[limit + stuck + int16 AR residual]
+    R --> P[N-of-M confirm] --> X[safe actions: HV off, power cycle, Storage mode]
+  end
+  subgraph MW[Middleware: ground ingest]
+    G[packets: CRC, seq gaps] --> DB[(time-series DB, narrow HK table)]
+  end
+  subgraph App[Application: ground analytics]
+    DB --> D[robust z + CUSUM vs orbit profile + PCA + stuck]
+    D --> F[fusion → FDIR state machine → 1 alert per episode]
+    F --> UI[dashboard + ack] --> L[operator labels → retrain, new thresholds]
+  end
+  X --> G
+  L -.uplink.-> R
+```
+
+**3. Methods per fault type (evidence from the tested blueprint, 24 h synthetic day, 6 injected faults)**
+| fault | detector that caught it | delay |
+|---|---|---|
+| spike | rolling median + MAD robust z | 0 |
+| slow drift inside limits (+9 °C / 83 min) | CUSUM on residual vs learned orbit profile | 44 samples (~7 min) |
+| stuck HV sensor | run-length (≥ 20 equal samples) | 0 |
+| bus-voltage dip | limit check | 0 |
+| SEP burst in count rate | robust z → routed as **science alert, not a fault** | 0 |
+| correlated current + temperature rise | robust z, CUSUM, PCA reconstruction | 0–2 |
+- Limit checks alone caught 1 of 6. A one-step LSTM forecaster (Telemanom-style) missed the drift and the stuck sensor (it predicts them well). Isolation Forest missed the 88σ spike (score saturation) and gave 6 false alarms.
+- **Fusion of limit + robust z + CUSUM + stuck (+ PCA as system-level check): 6/6 detected, 0 false alarms.**
+
+**4. FDIR logic.** Detect (flag) → confirm (2 of last 5 samples) → isolate (per-channel test; PCA only as a system warning because its contributions can blame the wrong channel) → recover (action table: bus → redundant line/load shed; current → latch-up power cycle; HV stuck → ramp down + flag data invalid) → latch until 10 min quiet. Result: 6 actions for 6 real episodes; the single-sample spike gets no action (transient).
+
+**5. Operations.** The demo dashboard showed 31 per-sample limit alerts for the bus dip against **1** FDIR alert for the same episode → alarm budget + episode grouping are part of the design. Operators acknowledge alerts; acks become labels for retraining.
+
+**6. Validation.** Train on nominal data only, test on injected faults (synthetic + HIL, as the MATCH team validated ground software with alpha sources ‹V›); report event recall, detection delay, false alarms per day, not only point F1.
+
+**7. Risks.** Few real fault labels (use fault injection); "normal" changes with mission phase (retrain, shadow mode); SEP mistaken for fault (cross-check rates vs HK); onboard resources (keep onboard to integer rules + AR, AI on ground).
+
+**Summary.** No single detector is enough: a layered, explainable fusion with an FDIR state machine catches every fault class with no false alarms, and AI models are added on the ground where data and compute allow.
+
+---
+Run it: `python bp5_ai_anomaly/ai_anomaly.py` (scoreboard + plot) · `bash demo_fullstack.sh` (API + dashboard + AI alerts) · screenshot `bp5_ai_anomaly/fullstack_alerts.png`.
+
+---
+<!-- file: answers/W2_data_warehouse.md -->
+# W2 Worked answer: "Design a data warehouse for MATCH L0–L3 + dashboards" (16 pts)
+Built from B1 (sizing) + B2 (schema, queries) + B3/B4 (serving). ~12 min. Router → B4+B1+B2.
+
+---
+
+**1. Assumptions (ASSUMED, MATCH ICD not public ‹U›).** 1000 events/s × 16 B + 64 B/s HK; downlink 50 kbit/s × 8 h/day; keep 3 years, 2 copies.
+
+**2. Sizing (computed with `arch.py`).** Generated 128.5 kbit/s = 1.39 GB/day = 507 GB/year; the downlink carries only 180 MB/day → **×7.7 too much**: the edge must send histograms / zero-suppressed events / prescaled triggers. The ground archive is then small (< 70 GB/year downlinked); size the warehouse for reprocessing (several versions of L1–L3), not for raw rate.
+
+**3. Levels and stores**
+| level | content | store | rule |
+|---|---|---|---|
+| L0 | raw packets as received | object storage, checksums, `packet_log` table | immutable, never overwritten |
+| L1 | decoded events + HK in engineering units | PostgreSQL/Timescale (`hk_sample` narrow, `event`) | idempotent ingest, PK (channel, t) |
+| L2 | calibrated energy, PID, direction | columnar (Parquet) + `calib_version` on every row | reprocessable from L0 |
+| L3 | flux/spectra per time and energy bin | SQL fact table + rollups | versioned product, DOI on release |
+
+**4. Star schema** (facts + dimensions)
+```mermaid
+erDiagram
+  fact_event }o--|| dim_time : at
+  fact_event }o--|| dim_detector : on
+  fact_event }o--|| dim_calib : calibrated_by
+  fact_hk }o--|| dim_channel : of
+  fact_hk }o--|| dim_time : at
+  fact_flux }o--|| dim_time : bin
+  dim_time ||--o| dim_orbit : position
+  fact_event { bigint id  timestamptz t  int layer  int strip_x  int strip_y  int adc  real energy_mev  text pid  int calib_version  int quality }
+  fact_hk { int channel_id  timestamptz t  real value  int q_flag }
+  fact_flux { timestamptz t_bin  text species  real e_lo  real e_hi  real flux  real err  int product_version }
+  dim_calib { int version  real gain  real offset  timestamptz valid_from }
+  dim_channel { int id  text name  text unit  real lo  real hi }
+  dim_detector { int layer  int strip  text status }
+  dim_orbit { timestamptz t  real lat  real lon  real alt_km  bool sunlit }
+```
+
+**5. Indexes, partitions, retention.** PK (channel_id, t); BRIN on t (append-only); partition by month (or Timescale hypertable, 1-day chunks); `event(t)`, `event(strip_x, strip_y)`; rollup `hk_5min` via idempotent `INSERT … ON CONFLICT DO UPDATE`; raw HK 30 days hot, rollups forever (ASSUMED policy).
+
+**6. Queries the dashboards need (all tested on SQLite + PostgreSQL 16, B2):** latest value per channel; hourly min/avg/max; out-of-limit **episodes** (gaps-and-islands); data gaps (LAG); stuck sensor; SEP onset from per-minute event rate; energy histogram; hot strips; calibration valid at event time (`valid_from`); packet quality per APID.
+
+**7. Serving.** REST API (FastAPI, B3) for dashboards and scientists; dashboard (B4) for HK + rates + alerts; batch reprocessing jobs keyed by `calib_version`; exports Parquet/CSV (and FITS/CDF for science users ‹G›).
+
+**8. Risks.** Time-correlation errors (store raw clock + UTC); calibration changes (versioned, human approval before release); schema drift in the ICD (schema registry); storage growth from reprocessing (keep N latest versions + released ones).
+
+**Summary.** Immutable L0, versioned L1–L3, a star schema with time and calibration as first-class dimensions, and an API in front: every number on a dashboard can be traced back to a packet and a calibration version.
+
+---
+<!-- file: answers/W3_6month_prototype_plan_TH.md -->
+# W3 คำตอบตัวอย่าง: "วางแผนพัฒนาซอฟต์แวร์ต้นแบบ (prototype) ระบบแสดงผลข้อมูล payload ภายใน 6 เดือน" (10 คะแนน)
+ต่อยอดตารางใน EXAM-PACK mock 3 ข้อ 2 โดยผูกกับ blueprint ที่ทดสอบแล้ว (B1–B5) เพื่อให้แผน "จับต้องได้" ~8 นาที
+
+---
+
+**เป้าหมาย:** ภายใน 6 เดือน มีระบบต้นแบบรับข้อมูล telemetry (packet/CSV) → เก็บในฐานข้อมูล → API → dashboard แสดงผล + แจ้งเตือนความผิดปกติ (AI/FDIR) ใช้กับข้อมูลจำลองและข้อมูลทดสอบ HIL ได้ (สมมติฐาน: ทีม 2–3 คน, ข้อมูลจริงยังไม่ครบ ‹U›)
+
+```mermaid
+gantt
+  title Prototype payload display system (6 months)
+  dateFormat YYYY-MM-DD
+  axisFormat %b
+  section M1 Requirements
+  Users, ICD, data dictionary, KPI          :a1, 2027-01-04, 30d
+  section M2 Data layer
+  Ingest (CRC, seq gap) + DB schema (B2/B3) :a2, after a1, 30d
+  section M3 Processing
+  Calibration v1 + limit/stuck rules        :a3, after a2, 30d
+  section M4 UI
+  Dashboard + alerts + ack (B4)             :a4, after a3, 30d
+  section M5 AI + test
+  AI anomaly + FDIR (B5), HIL/replay tests  :a5, after a4, 30d
+  section M6 Handover
+  Docs, training, demo, roadmap             :a6, after a5, 30d
+```
+
+| เดือน | งานหลัก | deliverable / เกณฑ์ผ่าน (KPI) |
+|---|---|---|
+| 1 | เก็บ requirement กับนักวิทย์และวิศวกร subsystem, ICD, รูปแบบ packet, ช่องสัญญาณ + limit | requirement doc, data dictionary, KPI ตกลงร่วมกัน |
+| 2 | ingest (CRC, sequence gap, idempotent) + ฐานข้อมูล (SQLite → PostgreSQL) + ข้อมูลจำลอง | API `/ingest`, `/telemetry` ผ่าน unit test; ไม่มีข้อมูลหายแบบเงียบ |
+| 3 | decom + calibration มีเวอร์ชัน, rule พื้นฐาน (limit, stuck, rate) | L1/L2 + alert rules v1; reprocess จาก L0 ได้ |
+| 4 | dashboard (ค่าล่าสุด, กราฟ+limit, alert + ack), live update | ใช้งานได้ offline/online; ผู้ใช้ทดสอบ ≥ 2 คน |
+| 5 | AI anomaly detection + FDIR (robust z, CUSUM, stuck, PCA), ทดสอบด้วย fault injection + HIL | event recall, delay, false alarm/วัน ตาม KPI |
+| 6 | เอกสาร (EN/TH), คู่มือ, สอนผู้ใช้/intern, demo, roadmap ระยะถัดไป | ส่งมอบ, demo ต่อทีม, backlog เฟส 2 |
+
+**วิธีบริหาร:** sprint 2 สัปดาห์, demo ทุก sprint, Git + CI รัน test อัตโนมัติ, issue tracker, สรุปความเสี่ยงทุกเดือน
+
+**ความเสี่ยงและการรับมือ:**
+- ข้อมูลจริง/ICD มาช้า → ใช้ simulator + ข้อมูลจำลอง (มีแล้วใน blueprint) และออกแบบ schema แบบ narrow เพิ่มช่องสัญญาณได้ไม่ต้องแก้ตาราง
+- requirement เปลี่ยน → sprint สั้น, จัดลำดับ backlog กับผู้ใช้
+- แจ้งเตือนมากเกินไป (alarm flood) → รวมเป็น episode + N-of-M (ในการทดสอบ: limit check ให้ 31 แถวต่อเหตุการณ์ไฟตก, FDIR ให้ 1 แถว)
+- ทีมหลายประเทศ/หลายภาษา → เอกสารสองภาษา, ประชุมประจำ, ICD เป็นแหล่งความจริงเดียว
+
+**สรุป:** ทำ "ข้อมูลไหลครบทั้งเส้น" ให้ได้ก่อน (เดือน 2–4) แล้วจึงเพิ่ม AI ในเดือน 5 โดยวัดผลด้วย KPI ที่ตกลงตั้งแต่เดือน 1
+
+---
+<!-- file: bp1_architecture/example_payload.md -->
 # Lunar particle-detector payload: onboard → ground → science and alerts (MATCH-like)
 
 **Actors:** scientists (Mahidol/NARIT), operators, space-weather users, partner agency (data via CNSA ground segment ‹U›)

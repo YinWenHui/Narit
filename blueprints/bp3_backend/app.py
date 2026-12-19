@@ -12,10 +12,11 @@ Endpoints
   GET  /stats            ?channel=&bucket=3600
   GET  /anomalies        ?channel=&k=6   limit + rolling robust-z detection on the fly
   GET  /alerts           ?unacked=true
+  POST /alerts           JSON [{t, channel, value, rule, severity}]  (AI/FDIR detectors push here)
   GET  /stream           ?n=5&interval=1  Server-Sent Events with the latest values
   GET  /                   serves ../bp4_frontend/dashboard.html (same origin, no CORS issue)
 """
-import os, sys, io, csv, json, time, struct, sqlite3, asyncio, datetime as dt
+import os, sys, io, csv, json, time, struct, sqlite3, asyncio, threading, datetime as dt
 from typing import List, Optional
 import numpy as np
 from fastapi import FastAPI, HTTPException, Request, Query
@@ -35,9 +36,16 @@ app = FastAPI(title="MATCH-like telemetry API (blueprint B3)", version="1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # dashboard opened from file://
 
 
+_local = threading.local()
+
+
 def db():
-    con = sqlite3.connect(DB_PATH, check_same_thread=False)
-    con.row_factory = sqlite3.Row
+    """One SQLite connection per worker thread (FastAPI runs sync endpoints in a thread pool;
+    sharing one connection across threads corrupts cursors under concurrent requests)."""
+    con = getattr(_local, "con", None)
+    if con is None or getattr(_local, "path", None) != DB_PATH:
+        con = sqlite3.connect(DB_PATH, timeout=30); con.row_factory = sqlite3.Row
+        con.execute("PRAGMA journal_mode=WAL"); _local.con, _local.path = con, DB_PATH
     return con
 
 
@@ -76,7 +84,14 @@ def parse_time(s: str) -> int:
     except ValueError: return int(dt.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp())
 
 
-CON = init(seed=os.environ.get("SEED") == "1")
+init(seed=os.environ.get("SEED") == "1")
+
+
+class _Con:  # CON.x(...) -> this thread's connection
+    def __getattr__(self, k): return getattr(db(), k)
+
+
+CON = _Con()
 
 
 class Sample(BaseModel):
@@ -87,6 +102,14 @@ class Sample(BaseModel):
 
 class HexIn(BaseModel):
     hex: str
+
+
+class AlertIn(BaseModel):
+    t: float
+    channel: str
+    value: Optional[float] = None
+    rule: str = Field(..., max_length=200)
+    severity: str = Field("warning", pattern="^(info|warning|critical)$")
 
 
 @app.get("/health")
@@ -200,6 +223,16 @@ def alerts(unacked: bool = True, limit: int = 200):
     q = "SELECT a.id, a.t, c.name channel, a.value, a.rule, a.severity, a.ack_by FROM alert a JOIN channel c ON c.id=a.channel_id"
     q += " WHERE a.ack_by IS NULL" if unacked else ""
     return [dict(r) for r in CON.execute(q + " ORDER BY a.t DESC LIMIT ?", (limit,))]
+
+
+@app.post("/alerts")
+def post_alerts(alerts: List[AlertIn]):
+    """External detectors (e.g. B5 AI/FDIR) push alerts here; they appear in the dashboard alert table."""
+    cm = chan_map(CON); bad = [a.channel for a in alerts if a.channel not in cm]
+    if bad: raise HTTPException(404, f"unknown channel(s): {sorted(set(bad))}")
+    CON.executemany("INSERT INTO alert (t, channel_id, value, rule, severity) VALUES (?,?,?,?,?)",
+                    [(int(a.t), cm[a.channel][0], a.value, a.rule, a.severity) for a in alerts])
+    CON.commit(); return {"inserted": len(alerts)}
 
 
 @app.post("/alerts/{alert_id}/ack")
