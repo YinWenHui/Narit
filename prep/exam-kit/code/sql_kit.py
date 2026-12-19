@@ -126,3 +126,157 @@ WITH bad_l1 AS (
 SELECT p.l2_id, p.name, p.published, COUNT(*) AS bad_inputs
 FROM l2_inputs i JOIN bad_l1 b ON b.l1_id = i.l1_id JOIN l2 p ON p.l2_id = i.l2_id
 GROUP BY p.l2_id ORDER BY p.l2_id;"""
+
+
+# ---------------------------------------------------------------- drill R23 helpers
+def pick_resolution(span_s, max_points=2000, levels=(('raw', 1), ('hk_1min', 60), ('hk_1h', 3600), ('hk_1d', 86400))):
+    """Choose the coarsest-needed table so the plot gets <= max_points per channel."""
+    for name, step in levels:
+        if span_s / step <= max_points: return name, step
+    return levels[-1]
+
+STITCH_SQL = """
+-- closed minutes from the rollup + the still-open tail straight from raw: dashboard never waits for the refresh job
+SELECT m AS t, s / n AS avg, mn, mx, n FROM hk_1min WHERE channel = :ch AND m >= :t0 AND m < :cut
+UNION ALL
+SELECT (t/60)*60, AVG(value), MIN(value), MAX(value), COUNT(*) FROM hk
+ WHERE channel = :ch AND t >= MAX(:t0, :cut) AND t < :t1 GROUP BY (t/60)*60
+ORDER BY 1;"""
+
+
+# ---------------------------------------------------------------- drill R33 SQL
+ASOF_SQL = """
+-- as-of join: each event gets the latest attitude sample at or before its time (needs INDEX att(t))
+SELECT e.id, e.t, a.t AS t_att, a.q0, a.q1, a.q2, a.q3, e.t - a.t AS age
+FROM ev e JOIN att a ON a.rowid = (SELECT rowid FROM att WHERE t <= e.t ORDER BY t DESC LIMIT 1)
+WHERE e.t BETWEEN :t0 AND :t1;"""
+# PostgreSQL: ... CROSS JOIN LATERAL (SELECT * FROM att WHERE t <= e.t ORDER BY t DESC LIMIT 1) a
+# DuckDB: ASOF JOIN att a ON e.t >= a.t
+
+ROLLING_Z_SQL = """
+-- rolling mean/std over the previous :w rows (excluding current) per channel, z-score in SQL (SQLite >= 3.25)
+WITH s AS (
+  SELECT channel, t, value,
+    AVG(value)        OVER w AS m,
+    AVG(value*value)  OVER w AS m2,
+    COUNT(*)          OVER w AS n
+  FROM hk WINDOW w AS (PARTITION BY channel ORDER BY t ROWS BETWEEN 60 PRECEDING AND 1 PRECEDING))
+SELECT channel, t, value, (value - m) / SQRT(MAX(m2 - m*m, 1e-12)) AS z
+FROM s WHERE n = 60 AND ABS((value - m) / SQRT(MAX(m2 - m*m, 1e-12))) > :k ORDER BY channel, t;"""
+
+
+# ---- R40.3: lineage graph + recursive impact query ----
+LINEAGE_DDL = """
+CREATE TABLE product(id TEXT PRIMARY KEY, level TEXT, day TEXT, code_sha TEXT);
+CREATE TABLE lineage(child TEXT, parent TEXT, PRIMARY KEY(child, parent));
+"""
+# all products downstream of any seed (e.g. calib 'cal:v3'), with depth; UNION dedupes diamonds
+AFFECTED_SQL = """
+WITH RECURSIVE down(id, depth) AS (
+  SELECT child, 1 FROM lineage WHERE parent = :seed
+  UNION
+  SELECT l.child, d.depth + 1 FROM lineage l JOIN down d ON l.parent = d.id
+)
+SELECT p.id, p.level, p.day, MIN(d.depth) AS depth
+FROM down d JOIN product p ON p.id = d.id
+GROUP BY p.id ORDER BY p.level, p.day, p.id;
+"""
+
+
+# ---------------------------------------------------------------- drill R43 SQL
+ISLANDS_SQL = """
+-- gaps-and-islands: contiguous runs of the same state from 1 Hz status rows (HV on/off, mode)
+WITH r AS (
+  SELECT t, state,
+         ROW_NUMBER() OVER (ORDER BY t) - ROW_NUMBER() OVER (PARTITION BY state ORDER BY t) AS grp,
+         t - LAG(t) OVER (ORDER BY t) AS dt
+  FROM status),
+g AS (SELECT t, state, grp, SUM(CASE WHEN dt > :max_gap THEN 1 ELSE 0 END) OVER (ORDER BY t) AS gap_id FROM r)
+SELECT state, MIN(t) AS t_start, MAX(t) AS t_end, COUNT(*) AS n FROM g
+GROUP BY state, grp, gap_id ORDER BY t_start;"""
+
+GOOD_EVENTS_NAIVE_SQL = """
+SELECT COUNT(*) FROM ev e
+WHERE EXISTS (SELECT 1 FROM modes m WHERE m.mode = 'OBS' AND e.t >= m.t0 AND e.t < m.t1)
+  AND NOT EXISTS (SELECT 1 FROM badq b WHERE e.t >= b.t0 AND e.t < b.t1);"""
+
+GOOD_EVENTS_RTREE_SQL = """
+SELECT COUNT(*) FROM ev e
+WHERE EXISTS (SELECT 1 FROM modes_rt m WHERE m.t0 <= e.t AND m.t1 > e.t AND m.id IN (SELECT id FROM modes WHERE mode = 'OBS'))
+  AND NOT EXISTS (SELECT 1 FROM badq_rt b WHERE b.t0 <= e.t AND b.t1 > e.t);"""
+# R43.2 finding: SQLite R*Tree stores 32-bit floats -> boundaries at t ~ 6e5 s rounded (off-by-one event) and slower here.
+
+GOOD_EVENTS_FAST_SQL = """
+-- modes are non-overlapping -> as-of lookup (latest t0 <= t) on INDEX modes(t0); bad intervals may overlap but have a
+-- known max duration -> range scan t0 BETWEEN t - :maxdur AND t on INDEX badq(t0)
+SELECT COUNT(*) FROM ev e
+WHERE (SELECT mode FROM modes m WHERE m.t0 <= e.t AND m.t1 > e.t ORDER BY m.t0 DESC LIMIT 1) = 'OBS'
+  AND NOT EXISTS (SELECT 1 FROM badq b WHERE b.t0 BETWEEN e.t - :maxdur AND e.t AND b.t1 > e.t);"""
+
+P95_SQL = """
+-- exact per-day p95 without a percentile function (SQLite): rank within day, pick ceil(0.95 n)-th
+WITH r AS (SELECT day, v, ROW_NUMBER() OVER (PARTITION BY day ORDER BY v) AS k, COUNT(*) OVER (PARTITION BY day) AS n FROM m)
+SELECT day, v AS p95 FROM r WHERE k = CAST(0.95 * n + 0.999999 AS INT) ORDER BY day;"""
+# PostgreSQL: percentile_disc(0.95) WITHIN GROUP (ORDER BY v); DuckDB: quantile_disc(v, 0.95)
+
+
+# ---------------------------------------------------------------- drill R53 SQL
+DAILY_MV_DDL = """
+CREATE TABLE ev(id INTEGER PRIMARY KEY, t REAL, layer INT, e REAL);
+CREATE TABLE daily(day INT, layer INT, n INT, s REAL, PRIMARY KEY(day, layer));
+-- incremental materialised view: triggers keep daily counts/sums exact on INSERT, DELETE and UPDATE (late data, reprocessing)
+CREATE TRIGGER ev_ai AFTER INSERT ON ev BEGIN
+  INSERT INTO daily VALUES (CAST(NEW.t/86400 AS INT), NEW.layer, 1, NEW.e)
+  ON CONFLICT(day, layer) DO UPDATE SET n = n + 1, s = s + excluded.s; END;
+CREATE TRIGGER ev_ad AFTER DELETE ON ev BEGIN
+  UPDATE daily SET n = n - 1, s = s - OLD.e WHERE day = CAST(OLD.t/86400 AS INT) AND layer = OLD.layer; END;
+CREATE TRIGGER ev_au AFTER UPDATE OF t, layer, e ON ev BEGIN
+  UPDATE daily SET n = n - 1, s = s - OLD.e WHERE day = CAST(OLD.t/86400 AS INT) AND layer = OLD.layer;
+  INSERT INTO daily VALUES (CAST(NEW.t/86400 AS INT), NEW.layer, 1, NEW.e)
+  ON CONFLICT(day, layer) DO UPDATE SET n = n + 1, s = s + excluded.s; END;"""
+
+TOPN_WINDOW_SQL = """
+SELECT day, layer, strip, n FROM (
+  SELECT day, layer, strip, n, ROW_NUMBER() OVER (PARTITION BY day, layer ORDER BY n DESC, strip) AS rk
+  FROM (SELECT CAST(t/86400 AS INT) day, layer, strip, COUNT(*) n FROM hits GROUP BY 1, 2, 3))
+WHERE rk <= :k ORDER BY day, layer, n DESC, strip;"""
+
+TOPN_CORRELATED_SQL = """
+WITH c AS (SELECT CAST(t/86400 AS INT) day, layer, strip, COUNT(*) n FROM hits GROUP BY 1, 2, 3)
+SELECT day, layer, strip, n FROM c a
+WHERE (SELECT COUNT(*) FROM c b WHERE b.day = a.day AND b.layer = a.layer AND (b.n > a.n OR (b.n = a.n AND b.strip < a.strip))) < :k
+ORDER BY day, layer, n DESC, strip;"""
+
+
+# ---- R63: mergeable log-histogram quantiles, planner stats (ANALYZE), bitmap distinct rollup ----
+import math as _m
+
+def log_bin(x, lo=1e-3, bins_per_decade=50):
+    """Log-spaced bin index (relative bin width ~ 10^(1/50)-1 = 4.7 %)."""
+    return int(_m.floor(bins_per_decade * _m.log10(max(x, lo) / lo)))
+
+def bin_value(k, lo=1e-3, bins_per_decade=50):
+    return lo * 10 ** ((k + 0.5) / bins_per_decade)
+
+HIST_DDL = "CREATE TABLE lat_hist(hour INT, bin INT, n INT, PRIMARY KEY(hour, bin)) WITHOUT ROWID"
+HIST_Q_SQL = """
+WITH h AS (SELECT bin, SUM(n) n FROM lat_hist WHERE hour BETWEEN :h0 AND :h1 GROUP BY bin),
+c AS (SELECT bin, SUM(n) OVER (ORDER BY bin) cum, SUM(n) OVER () tot FROM h)
+SELECT MIN(bin) FROM c WHERE cum >= :q * tot
+"""
+
+def plan(db, sql, params=()):
+    return [r[3] for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params)]
+
+BITMAP_SQL_NOTE = ("SQLite has no bitmap type: store a daily bitset BLOB/INT per layer and OR in Python, "
+                   "or PostgreSQL bit(n) with bit_or() aggregate; COUNT(DISTINCT) per day is not additive.")
+
+def bitset(ids, n_bits):
+    b = 0
+    for i in ids: b |= 1 << int(i)
+    return b.to_bytes((n_bits + 7) // 8, 'little')
+
+def bitset_or_count(blobs):
+    v = 0
+    for b in blobs: v |= int.from_bytes(b, 'little')
+    return bin(v).count('1')

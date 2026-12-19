@@ -99,5 +99,17 @@ else:
     else: chk("R10 q_from_dcm 50 random", 0, 0, 0)
     chk("R11 event_budget", L.event_budget(7.5, 6), dk.event_budget(7.5, 6), 1e-9)
     b1, b2 = L.backlog_drain(10, 40, 3, 100, 1), dk.backlog_drain(10, 40, 3, 100, 1); chk("R11 backlog drain days", b1["drain_days"], b2["drain_days"], 1e-12)
+    chk("R21 slew 90deg s", L.slew_time_bang_bang(90, 25, 0.01, math.radians(1)), gk2.slew_time_bang_bang(90, 25, 0.01, math.radians(1)), 1e-9)
+    chk("R21 slew 10deg s", L.slew_time_bang_bang(10, 25, 0.01, math.radians(1)), gk2.slew_time_bang_bang(10, 25, 0.01, math.radians(1)), 1e-9)
+    chk("R21 wheel saturation s", L.wheel_saturation_time(0.4, 2e-6), gk2.wheel_saturation_time(0.4, 2e-6), 1e-6)
+    ref = list(rng.normal(0, 1, 2000)); cur = list(rng.normal(0.5, 1.2, 800)); chk("R15 psi", L.psi(ref, cur), ae.psi(np.array(ref), np.array(cur)), 1e-9)
+    cnt = list(rng.poisson(1.0, 3600)) + list(rng.poisson(0.7, 3600)); f1, S1 = L.poisson_cusum(cnt, 1.0, 0.7, 8); f2, S2 = tk2.poisson_cusum(cnt, 1.0, 0.7, 8)
+    chk("R18 poisson_cusum first alarm", f1, f2, 0); chk("R18 poisson_cusum S max diff", max(abs(a - b) for a, b in zip(S1, S2)), 0, 1e-9)
+    adc3, E3, s3 = [2055.2, 2186.1, 2313.9], [5.157, 5.486, 5.805], [0.3, 0.25, 0.4]
+    for deg in (1, 2):
+        cl, Cl, x2l, dl, al = L.calib_fit(adc3, E3, s3, deg); cp, Cp, x2p, dp, ap = pu.calib_fit(adc3, E3, s3, deg)
+        chk(f"R19 calib_fit deg{deg} slope/coef0", cl[0], float(cp[0]), 1e-9 * max(1, abs(cp[0]))); chk(f"R19 calib_fit deg{deg} AIC", al, ap, 1e-6)
+        if deg == 1:
+            for x in (2186, 1000): chk(f"R19 energy_unc @{x} MeV", L.energy_unc(cl, Cl, x), float(pu.energy_unc(cp, Cp, x)[0]), 1e-9)
 L.svg_plot({"temp": [20, 21, 22, 35, 22, 21]}, "/tmp/lite_test.svg", lo=-10, hi=30, flags=[3], title="test"); print("OK  svg written /tmp/lite_test.svg")
 print(f"\n{ok} OK, {bad} BAD"); sys.exit(1 if bad else 0)

@@ -412,3 +412,158 @@ class DecoderRegistry:
         v = dict(zip(names, struct.unpack(fmt, data[1:])))
         for f, (a, b) in sc.items(): v[f] = a * v[f] + b
         v['layout'] = layout; return v, None
+
+# ---------------------------------------------------------------- drill R30 (20 Dec): DAG rebuild, dropbox manifest, Parquet layout
+import hashlib as _hl, json as _json, os as _os
+
+def dag_rebuild(dag, inputs_hash, built):
+    """dag: product -> list of inputs (files, configs, or other products). inputs_hash: leaf name -> content hash.
+    built: product -> hash recorded at last build (hash of its inputs' hashes). Returns (to_rebuild in topological order,
+    new hashes). Rebuild only when an input's content hash changed (make-like, but content-based, not mtime)."""
+    order, seen = [], set()
+    def visit(n):
+        if n in seen or n not in dag: return
+        for d in dag[n]: visit(d)
+        seen.add(n); order.append(n)
+    for n in dag: visit(n)
+    h = dict(inputs_hash); todo = []
+    for n in order:
+        h[n] = _hl.sha256('|'.join(f'{d}:{h[d]}' for d in sorted(dag[n])).encode()).hexdigest()[:12]
+        if built.get(n) != h[n]: todo.append(n)
+    return todo, h
+
+def scan_dropbox(folder):
+    """Partner delivery folder. Accept a file only if: <name>.done marker exists AND manifest.json lists it with matching
+    size + sha256. Partial uploads (no .done), corrupt or unlisted files are reported, never ingested. Returns dict."""
+    man_p = _os.path.join(folder, 'manifest.json'); man = _json.load(open(man_p)) if _os.path.exists(man_p) else {}
+    ok, partial, bad, unlisted = [], [], [], []
+    for f in sorted(_os.listdir(folder)):
+        if f in ('manifest.json',) or f.endswith('.done') or f.endswith('.tmp'): continue
+        p = _os.path.join(folder, f)
+        if not _os.path.exists(p + '.done'): partial.append(f); continue
+        if f not in man: unlisted.append(f); continue
+        b = open(p, 'rb').read()
+        if len(b) != man[f]['size'] or _hl.sha256(b).hexdigest() != man[f]['sha256']: bad.append(f); continue
+        ok.append(f)
+    return dict(ok=ok, partial=partial, bad=bad, unlisted=unlisted)
+
+
+# ---- R40: versioned packet definitions (MIB/XTCE-like) + batched DB writes ----
+PKTDEF_DDL = """
+CREATE TABLE pktdef(apid INT, fmt_ver INT, valid_from REAL, valid_to REAL,
+                    name TEXT, pos INT, width INT, a REAL, b REAL,
+                    PRIMARY KEY(apid, fmt_ver, name));
+"""
+
+def load_defs(db, rows):
+    db.executescript(PKTDEF_DDL)
+    db.executemany('INSERT INTO pktdef VALUES (?,?,?,?,?,?,?,?,?)', rows)
+
+
+def decode_versioned(db, apid, t, data: bytes, force_ver=None):
+    """Pick the definition valid at packet time t (or force_ver), unpack fields in pos order,
+    apply eng = a*raw + b. Returns (fmt_ver, {name: eng})."""
+    if force_ver is None:
+        r = db.execute('SELECT fmt_ver FROM pktdef WHERE apid=? AND valid_from<=? AND ?<valid_to '
+                       'GROUP BY fmt_ver ORDER BY fmt_ver DESC LIMIT 1', (apid, t, t)).fetchone()
+        if r is None: raise KeyError(f'no definition for apid {apid} at {t}')
+        ver = r[0]
+    else:
+        ver = force_ver
+    f = db.execute('SELECT name, width, a, b FROM pktdef WHERE apid=? AND fmt_ver=? ORDER BY pos',
+                   (apid, ver)).fetchall()
+    nbits = sum(w for _, w, _, _ in f)
+    if (nbits + 7) // 8 != len(data):   # length check = cheap guard against wrong definition
+        raise ValueError(f'apid {apid} fmt_ver {ver} needs {(nbits + 7) // 8} B, packet has {len(data)} B')
+    raw = unpack_bits(data, [w for _, w, _, _ in f])
+    return ver, {n: a * v + b for (n, _, a, b), v in zip(f, raw)}
+
+
+def bench_batches(rows, sizes=(1, 100, 10000), path=None):
+    """Insert rows into SQLite with commit every `size` rows. Returns {size: rows/s}.
+    Use a file path for realistic fsync cost (':memory:' hides it)."""
+    import time, os, tempfile
+    out = {}
+    for s in sizes:
+        p = path or os.path.join(tempfile.mkdtemp(), 'b.db')
+        db = sqlite3.connect(p); db.execute('CREATE TABLE ev(t REAL, ch INT, adc INT)')
+        t0 = time.perf_counter()
+        for i in range(0, len(rows), s):
+            db.executemany('INSERT INTO ev VALUES (?,?,?)', rows[i:i + s]); db.commit()
+        out[s] = len(rows) / (time.perf_counter() - t0); db.close(); os.remove(p)
+    return out
+
+
+# ---- R50: quality bitmask, VC frame count unwrap with receive time, archive hash chain ----
+QF = dict(CRC_BAD=1, GAP_BEFORE=2, SATURATED=4, HV_RAMP=8, ECLIPSE=16, CAL_EXTRAP=32, TIME_UNCERT=64)
+QF_BLOCKING = QF['CRC_BAD'] | QF['SATURATED'] | QF['HV_RAMP'] | QF['CAL_EXTRAP']   # science-unusable
+
+QF_SQL = {
+    # L1 row inherits OR of its L0 flags + own flags; SQLite has bitwise | and &
+    'good': "SELECT COUNT(*) FROM l1 WHERE (qf & :block) = 0",
+    'by_flag': "SELECT :name, SUM((qf & :bit) != 0) FROM l1",
+    'l2_hour': """SELECT CAST(t/3600 AS INT) h, COUNT(*) n, SUM((qf & :block)=0) n_good,
+                  1.0*SUM((qf & :block)=0)/COUNT(*) frac_good FROM l1 GROUP BY h""",
+}
+
+
+def unwrap_frame_count(fc, ert, frame_period, modulo=256):
+    """VC frame counter wraps every `modulo` frames. Use receive time difference to choose
+    the number of wraps: n_lost = round((dt/period - dfc) / modulo)*modulo + dfc - 1.
+    Returns (absolute counts, lost frames per gap). Naive modulo unwrap is wrong when gap >= modulo."""
+    fc = np.asarray(fc, np.int64); ert = np.asarray(ert, float)
+    out = [int(fc[0])]; lost = []
+    for i in range(1, len(fc)):
+        dfc = (fc[i] - fc[i - 1]) % modulo
+        expect = (ert[i] - ert[i - 1]) / frame_period
+        k = int(round((expect - dfc) / modulo)); step = dfc + max(k, 0) * modulo
+        out.append(out[-1] + step); lost.append(step - 1)
+    return np.array(out), np.array(lost)
+
+
+def hash_chain(records, seed=b'MATCH-L0'):
+    """Each manifest entry h_i = sha256(h_{i-1} || sha256(file_i)). Publishing the last head
+    (e.g. daily, in a signed email/ticket) makes any later edit/delete/reorder detectable."""
+    h = _hl.sha256(seed).hexdigest(); heads = []
+    for name, blob in records:
+        h = _hl.sha256((h + _hl.sha256(blob).hexdigest()).encode()).hexdigest(); heads.append((name, h))
+    return heads
+
+
+def verify_chain(records, heads, seed=b'MATCH-L0'):
+    """Return index of first mismatch (or None if intact)."""
+    re = hash_chain(records, seed)
+    for i, (a, b) in enumerate(zip(re, heads)):
+        if a != b: return i
+    return None if len(re) == len(heads) else min(len(re), len(heads))
+
+
+# ---------------------------------------------------------------- drill R60 helpers
+def vc_demux(frames, idle_vcid=63):
+    """Split interleaved transfer frames by virtual channel; per-VC 8-bit frame counter gap/duplicate check
+    (counters are independent per VC — a global counter check gives false gaps). frames: dicts(vcid, vcfc, data).
+    Returns ({vcid: [frames]}, stats{vcid: dict(n, gaps_frames, dup)}), idle VC dropped."""
+    out, st, last = {}, {}, {}
+    for f in frames:
+        v = f['vcid']
+        if v == idle_vcid: continue
+        s = st.setdefault(v, dict(n=0, gaps_frames=0, dup=0))
+        if v in last:
+            d = (f['vcfc'] - last[v]) % 256
+            if d == 0: s['dup'] += 1; continue
+            s['gaps_frames'] += d - 1
+        last[v] = f['vcfc']; s['n'] += 1; out.setdefault(v, []).append(f)
+    return out, st
+
+STAGING_VALIDATE_SQL = """
+-- data contract on load: rows from staging go to hk (typed, constrained) or to reject with ALL reasons (never silently dropped)
+WITH v AS (
+  SELECT rowid AS rid, *,
+    TRIM(CASE WHEN apid NOT IN (SELECT apid FROM apids) THEN 'unknown_apid ' ELSE '' END ||
+         CASE WHEN t IS NULL OR t < :t_min OR t > :t_max THEN 'time_out_of_range ' ELSE '' END ||
+         CASE WHEN value IS NULL OR value <> value THEN 'null_or_nan ' ELSE '' END ||
+         CASE WHEN value IS NOT NULL AND (value < (SELECT lo FROM apids a WHERE a.apid = s.apid) OR value > (SELECT hi FROM apids a WHERE a.apid = s.apid))
+              THEN 'physically_impossible ' ELSE '' END ||
+         CASE WHEN EXISTS (SELECT 1 FROM hk h WHERE h.apid = s.apid AND h.t = s.t) THEN 'duplicate ' ELSE '' END) AS why
+  FROM staging s)
+SELECT rid, apid, t, value, why FROM v;"""

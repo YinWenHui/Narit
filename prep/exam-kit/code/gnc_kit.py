@@ -189,3 +189,126 @@ def doppler_profile(f_Hz, v_sc_moon, r_sc_moon, earth_dir, v_moon_los=0.0):
     u = np.asarray(earth_dir, float) / np.linalg.norm(earth_dir)
     rr = -(np.asarray(v_sc_moon) @ u) + v_moon_los          # range rate km/s (positive = receding)
     return -f_Hz * rr / 299792.458, rr
+
+
+# ---------------------------------------------------------------- drill R31 helpers
+def body_blockage(alt_km, R=None):
+    """Planet disk seen from altitude: half-angle (deg) and fraction of the full sky (4 pi) it blocks."""
+    R = R_M if R is None else R; a = np.arcsin(R / (R + alt_km))
+    return np.degrees(a), (1 - np.cos(a)) / 2
+
+def cone_inside_disk(cone_half_deg, nadir_offset_deg, disk_half_deg):
+    """True if an instrument cone pointed nadir_offset_deg from nadir lies entirely inside the planet disk."""
+    return nadir_offset_deg + cone_half_deg <= disk_half_deg
+
+def gyro_st_kalman(theta_true, gyro_rate, st_meas, dt, st_every, q_angle=1e-12, q_bias=1e-14, r_st=None):
+    """1-axis attitude Kalman filter: state [angle, gyro bias]. Propagate with gyro (rate - bias) every dt,
+    update with star tracker every st_every steps (r_st = variance rad^2). Returns (est angle, est bias).
+    TUNE Q FROM SPECS: q_angle = (gyro noise rad/s * dt)^2, q_bias tiny (1e-20). Defaults mis-tuned -> bias 0.37 of
+    true, 600" drift in a 10-min star-tracker outage (drill R31.2); tuned -> bias exact, 10"."""
+    x = np.zeros(2); P = np.diag([1e-6, 1e-8]); F = np.array([[1, -dt], [0, 1]]); Q = np.diag([q_angle, q_bias])
+    H = np.array([[1.0, 0.0]]); est = np.zeros(len(gyro_rate)); bias = np.zeros(len(gyro_rate)); x[0] = st_meas[0]
+    for k in range(len(gyro_rate)):
+        x = np.array([x[0] + (gyro_rate[k] - x[1]) * dt, x[1]]); P = F @ P @ F.T + Q
+        if k % st_every == 0 and not np.isnan(st_meas[k]):
+            S = H @ P @ H.T + r_st; K = P @ H.T / S; x = x + (K * (st_meas[k] - x[0])).ravel(); P = (np.eye(2) - K @ H) @ P
+        est[k], bias[k] = x
+    return est, bias
+
+def pitch_angle(dir_body, q_body_to_inertial, b_inertial):
+    """Particle pitch angle (deg) w.r.t. magnetic field: rotate arrival direction body->inertial with q, then
+    angle to B. dir_body = direction the particle MOVES (if you have the look direction, negate it)."""
+    v = q_rotate(q_body_to_inertial, np.asarray(dir_body, float)); b = np.asarray(b_inertial, float)
+    c = np.dot(v, b) / (np.linalg.norm(v) * np.linalg.norm(b)); return float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+
+
+# ---------------------------------------------------------------- drill R41 helpers
+def beta_series(days, inc_deg=90.0, raan0_deg=0.0, raan_rate_deg_day=0.0, eps_deg=1.54):
+    """Sun beta angle of a lunar orbit over `days`: Sun direction rotates 360 deg/yr (~0.9856 deg/day) in the
+    ecliptic; Moon equator tilted eps (1.54 deg) to the ecliptic (ignored precession). Orbit normal from inc/RAAN
+    in the Moon equatorial frame. Returns beta in deg (array)."""
+    d = np.arange(days); lam = np.radians(0.9856 * d); e = np.radians(eps_deg)
+    s = np.stack([np.cos(lam), np.sin(lam) * np.cos(e), -np.sin(lam) * np.sin(e)], 1)   # Sun in Moon-equator frame
+    i = np.radians(inc_deg); O = np.radians(raan0_deg + raan_rate_deg_day * d)
+    h = np.stack([np.sin(i) * np.sin(O), -np.sin(i) * np.cos(O), np.full_like(O, np.cos(i))], 1)
+    return np.degrees(np.arcsin(np.clip((s * h).sum(1), -1, 1)))
+
+def pd_slew(angle_deg, I, kp, kd, tmax, dt=0.05, t_end=300):
+    """Single-axis rigid body + reaction wheel PD: tau = clip(-kp*err - kd*rate, +-tmax). Returns t, theta(deg), tau."""
+    n = int(t_end / dt); th = np.zeros(n); w = 0.0; x = 0.0; tg = np.radians(angle_deg); tau = np.zeros(n)
+    for k in range(n):
+        u = np.clip(-kp * (x - tg) - kd * w, -tmax, tmax); w += u / I * dt; x += w * dt; th[k] = x; tau[k] = u
+    return np.arange(n) * dt, np.degrees(th), tau
+
+def pd_gains(I, wn, zeta=0.7):
+    """Second-order design: kp = I wn^2, kd = 2 zeta wn I; settling (2 %) ~ 4/(zeta wn); overshoot exp(-pi z/sqrt(1-z^2))."""
+    return I * wn ** 2, 2 * zeta * wn * I, 4 / (zeta * wn), np.exp(-np.pi * zeta / np.sqrt(1 - zeta ** 2))
+
+def panel_energy_factor(beta_deg, mode='fixed_orbit_normal_perp', n=720):
+    """Orbit-averaged cos(sun incidence) on a solar panel over the SUNLIT part of the orbit (eclipse removed by caller).
+    'body_fixed_zenith': panel normal = zenith (nadir-pointing s/c); 'one_axis': rotates about orbit normal to
+    track the Sun -> cos(beta); 'two_axis': 1."""
+    b = np.radians(beta_deg); u = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    sun = np.array([np.cos(b), 0, np.sin(b)])                     # orbit frame: x toward Sun's projection, z orbit normal
+    if mode == 'one_axis': return float(np.cos(b))
+    if mode == 'two_axis': return 1.0
+    zen = np.stack([np.cos(u), np.sin(u), np.zeros_like(u)], 1); c = zen @ sun
+    return float(np.mean(np.clip(c, 0, None)))
+
+
+# ---------------------------------------------------------------- drill R51 helpers
+def wahba_svd(b_list, r_list, w_list):
+    """Optimal attitude from >= 2 weighted vector pairs (Wahba problem, Markley SVD method; same optimum as
+    Davenport q-method / QUEST). B = sum w r b^T = U S V^T; R = U diag(1,1,det U det V) V^T maps body -> ref.
+    Returns q with q_rotate(q, b) ~ r (same convention as triad()). Weights = 1/sigma^2."""
+    B = sum(w * np.outer(r, b) for b, r, w in zip(b_list, r_list, w_list))
+    U, S, Vt = np.linalg.svd(B); d = np.linalg.det(U) * np.linalg.det(Vt)
+    return q_from_dcm(U @ np.diag([1, 1, d]) @ Vt)
+
+def periapsis_raise_dv(r_apo, r_peri_old, r_peri_new, mu=None):
+    """Single burn at apoapsis to change periapsis (vis-viva). Returns dv (m/s)."""
+    mu = MU_M if mu is None else mu
+    v = lambda ra, rp: np.sqrt(mu * (2 / ra - 2 / (ra + rp)))
+    return abs(v(r_apo, r_peri_new) - v(r_apo, r_peri_old)) * 1000
+
+def rocket_mass(dv_ms, m0_kg, isp_s):
+    """Propellant for dv: m_p = m0 (1 - exp(-dv / (Isp g0)))."""
+    return m0_kg * (1 - np.exp(-dv_ms / (isp_s * 9.80665)))
+
+def gravity_gradient_torque(r_km, dI_kgm2, theta_deg=45.0, mu=None):
+    """Max gravity-gradient torque about one axis: T = 3 mu / (2 r^3) * |Iz - Iy| * sin(2 theta) (SI units)."""
+    mu = (MU_M if mu is None else mu) * 1e9; r = r_km * 1e3
+    return 1.5 * mu / r ** 3 * dI_kgm2 * np.sin(np.radians(2 * theta_deg))
+
+
+# ---- R61: pointing budget, radiator in lunar IR, along-track error growth ----
+def pointing_budget(items):
+    """items: list of (name, value_deg, kind) kind 'bias' (add linearly) or 'random' (RSS, 1-sigma).
+    Returns dict(bias, random_1s, total_3s = bias + 3*random, worst = sum all*3 for random)."""
+    b = sum(v for _, v, k in items if k == 'bias'); r = np.sqrt(sum(v * v for _, v, k in items if k == 'random'))
+    worst = b + 3 * sum(v for _, v, k in items if k == 'random')
+    return dict(bias=b, random_1s=r, total_3s=b + 3 * r, worst_linear=worst)
+
+
+SIGMA_SB = 5.670e-8
+
+def radiator_temp(Q_W, A_m2, eps=0.85, alpha=0.2, F_moon=0.0, T_moon=390.0, solar=0.0, albedo_flux=0.0):
+    """Equilibrium radiator temperature: eps*sigma*A*T^4 = Q + eps*sigma*A*F_moon*T_moon^4 + alpha*A*(solar+albedo)."""
+    absorbed = eps * SIGMA_SB * A_m2 * F_moon * T_moon ** 4 + alpha * A_m2 * (solar + albedo_flux)
+    return ((Q_W + absorbed) / (eps * SIGMA_SB * A_m2)) ** 0.25
+
+
+def radiator_area(Q_W, T_rad, eps=0.85, alpha=0.2, F_moon=0.0, T_moon=390.0, solar=0.0, albedo_flux=0.0):
+    net = eps * SIGMA_SB * (T_rad ** 4 - F_moon * T_moon ** 4) - alpha * (solar + albedo_flux)
+    return Q_W / net if net > 0 else float('inf')
+
+
+def view_factor_sphere(alt_km, R=R_M):
+    """Flat plate facing nadir to a sphere: F = (R/(R+h))^2. Plate facing zenith: 0."""
+    return (R / (R + alt_km)) ** 2
+
+
+def along_track_drift(da_m, a_km, t_s, mu=MU_M):
+    """Along-track error from semi-major-axis error: ds ≈ -3/2 * n * da * t (grows linearly)."""
+    n = np.sqrt(mu / a_km ** 3)
+    return 1.5 * n * da_m * t_s
