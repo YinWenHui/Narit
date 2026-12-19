@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telemetry dashboard (blueprint B4)</title>
+<!-- Offline: no CDN, no build step. Two data sources: (A) paste/load CSV, (B) B3 API (FastAPI). -->
+<style>
+:root{--bg:#0f1419;--panel:#182029;--ink:#e6edf3;--mute:#8b98a5;--line:#2a3542;--acc:#4ea1ff;--bad:#ff5c5c;--warn:#ffb020;--ok:#3ecf8e}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0 12px 0 0}
+button,input,select,textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px}
+button{cursor:pointer}button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+main{padding:12px 14px;display:grid;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--ok);border-radius:6px;padding:8px}
+.tile.bad{border-left-color:var(--bad)}.tile .v{font-size:20px;font-weight:600}.tile .n,.mute{color:var(--mute);font-size:12px}
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+canvas{width:100%;height:220px;display:block}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:right}th:first-child,td:first-child{text-align:left}
+textarea{width:100%;height:110px;font-family:ui-monospace,monospace;font-size:12px}
+#status{margin-left:auto;font-size:12px;color:var(--mute)}
+.legend span{margin-right:12px;font-size:12px}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:middle}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛰 Telemetry dashboard</h1>
+  <button id="btnSample">Load sample data</button>
+  <label class="mute">API <input id="api" size="24" placeholder="http://localhost:8000"></label>
+  <button id="btnConnect" class="primary">Connect API</button>
+  <label class="mute"><input type="checkbox" id="auto"> auto-refresh 5 s</label>
+  <span id="status">offline mode</span>
+</header>
+<main>
+  <section class="card">
+    <div class="mute">Paste CSV (header row: time, channel1, channel2 …; time = ISO-8601 or seconds) or load a file. Limits: <code>name:lo:hi</code>, comma separated.</div>
+    <textarea id="csv" placeholder="time,temp_C,bus_V&#10;0,20.1,28.0&#10;10,20.3,28.1"></textarea>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px">
+      <input type="file" id="file" accept=".csv,.txt">
+      <input id="limits" size="40" placeholder="temp_C:-10:30, bus_V:27:29">
+      <label class="mute">robust z k <input id="k" type="number" value="6" step="0.5" style="width:70px"></label>
+      <button id="btnPlot" class="primary">Plot CSV</button>
+      <button id="btnPush">Send CSV to API</button>
+      <button id="btnExport">Export flags CSV</button>
+    </div>
+  </section>
+  <section class="tiles" id="tiles"></section>
+  <section class="card legend"><span><i class="dot" style="background:var(--acc)"></i>value</span><span><i class="dot" style="background:var(--warn)"></i>limit</span><span><i class="dot" style="background:var(--bad)"></i>flagged (limit / robust z / stuck)</span></section>
+  <section class="charts" id="charts"></section>
+  <section class="card"><b>Statistics</b><table id="stats"></table></section>
+  <section class="card"><b>Alerts (API)</b><table id="alerts"><tr><td class="mute">connect the API to see alerts</td></tr></table></section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const KNOWN_LIMITS = {temp_det_C:[-30,35],temp_elec_C:[-20,45],bus_V:[27,29],current_A:[0,1.6],hv_bias_V:[95,105],count_rate:[0,2000]};
+let DATA = null;          // {t:[sec], ch:{name:[values]}}
+let FLAGS = {};           // name -> [{i, why[]}]
+const setStatus = s => $("status").textContent = s;
+
+// ---------- parsing ----------
+function parseTime(s){ const x = Number(s); if (!isNaN(x)) return x; const d = Date.parse(s); return isNaN(d) ? NaN : d/1000; }
+function parseCSV(text){
+  const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) throw new Error("need a header and at least one data row");
+  const sep = lines[0].includes(",") ? "," : (lines[0].includes("\t") ? "\t" : /\s+/);
+  const head = lines[0].split(sep).map(h => h.trim());
+  const t = [], ch = {}; head.slice(1).forEach(h => ch[h] = []);
+  lines.slice(1).forEach((l, n) => {
+    const c = l.split(sep); const tt = parseTime(c[0].trim());
+    if (isNaN(tt)) throw new Error("line " + (n+2) + ": bad time '" + c[0] + "'");
+    t.push(tt); head.slice(1).forEach((h, j) => ch[h].push(c[j+1] === undefined || c[j+1].trim()==="" ? NaN : Number(c[j+1])));
+  });
+  return {t, ch};
+}
+function parseLimits(s){
+  const L = Object.assign({}, KNOWN_LIMITS);
+  s.split(",").map(x => x.trim()).filter(Boolean).forEach(x => { const [n, lo, hi] = x.split(":"); L[n.trim()] = [Number(lo), Number(hi)]; });
+  return L;
+}
+
+// ---------- detection (same logic as B3 /anomalies) ----------
+const median = a => { const b = a.filter(x => !isNaN(x)).sort((x, y) => x - y); const m = b.length >> 1; return b.length ? (b.length % 2 ? b[m] : (b[m-1] + b[m]) / 2) : NaN; };
+function detect(v, lim, k, w = 31){
+  const n = v.length, h = w >> 1, out = [];
+  const med = v.map((_, i) => median(v.slice(Math.max(0, i-h), Math.min(n, i+h+1))));
+  const r = v.map((x, i) => x - med[i]); const mr = median(r);
+  const mad = 1.4826 * median(r.map(x => Math.abs(x - mr))) || 1e-9;
+  let run = 0;
+  for (let i = 0; i < n; i++){
+    const why = [];
+    if (lim && (v[i] < lim[0] || v[i] > lim[1])) why.push("limit");
+    if (n >= w && Math.abs(r[i]) / mad > k) why.push("robust_z");
+    run = (i && v[i] === v[i-1]) ? run + 1 : 0;
+    if (run >= 19){ if (run === 19) for (let j = i-19; j < i; j++) out.push({i:j, why:["stuck"]}); why.push("stuck"); }
+    if (why.length) out.push({i, why});
+  }
+  return out;
+}
+function stats(v){
+  const x = v.filter(a => !isNaN(a)); const n = x.length; if (!n) return {n:0};
+  const m = x.reduce((a, b) => a + b, 0) / n; const sd = Math.sqrt(x.reduce((a, b) => a + (b-m)**2, 0) / Math.max(1, n-1));
+  return {n, min: Math.min(...x), max: Math.max(...x), mean: m, std: sd};
+}
+
+// ---------- drawing (canvas, min/max decimation for big series) ----------
+function fmtT(s){ if (s > 1e8){ const d = new Date(s*1000); return d.toISOString().slice(11,16); } return String(Math.round(s)); }
+function draw(cv, t, v, o){
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W*dpr; cv.height = H*dpr; const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const css = getComputedStyle(document.body), C = n => css.getPropertyValue(n).trim();
+  const L = 52, R = 10, T = 22, B = 24, pw = W-L-R, ph = H-T-B;
+  const fin = v.filter(x => !isNaN(x)); if (!fin.length) return;
+  let y0 = Math.min(...fin), y1 = Math.max(...fin);
+  if (o.lim){ y0 = Math.min(y0, o.lim[0]); y1 = Math.max(y1, o.lim[1]); }
+  if (y0 === y1){ y0 -= 1; y1 += 1; } const pad = (y1-y0)*0.06; y0 -= pad; y1 += pad;
+  const x0 = t[0], x1 = t[t.length-1] === x0 ? x0 + 1 : t[t.length-1];
+  const X = s => L + (s-x0)/(x1-x0)*pw, Y = s => T + (1-(s-y0)/(y1-y0))*ph;
+  g.fillStyle = C("--ink"); g.font = "12px system-ui"; g.fillText(o.title, L, 14);
+  g.strokeStyle = C("--line"); g.fillStyle = C("--mute"); g.font = "11px system-ui";
+  for (let i = 0; i <= 4; i++){ const yy = y0 + (y1-y0)*i/4; g.beginPath(); g.moveTo(L, Y(yy)); g.lineTo(W-R, Y(yy)); g.stroke(); g.fillText(yy.toPrecision(4), 2, Y(yy)+4); }
+  for (let i = 0; i <= 4; i++){ const xx = x0 + (x1-x0)*i/4; g.fillText(fmtT(xx), X(xx)-14, H-6); }
+  if (o.lim){ g.strokeStyle = C("--warn"); g.setLineDash([5,4]); o.lim.forEach(l => { g.beginPath(); g.moveTo(L, Y(l)); g.lineTo(W-R, Y(l)); g.stroke(); }); g.setLineDash([]); }
+  g.strokeStyle = C("--acc"); g.lineWidth = 1.2; g.beginPath();
+  const step = Math.max(1, Math.floor(t.length / (pw*2)));       // decimate: keep min+max per bucket
+  let first = true;
+  for (let i = 0; i < t.length; i += step){
+    let lo = Infinity, hi = -Infinity, ilo = i, ihi = i;
+    for (let j = i; j < Math.min(t.length, i+step); j++){ if (v[j] < lo){ lo = v[j]; ilo = j; } if (v[j] > hi){ hi = v[j]; ihi = j; } }
+    if (!isFinite(lo)) { first = true; continue; }
+    for (const j of ilo <= ihi ? [ilo, ihi] : [ihi, ilo]){ first ? g.moveTo(X(t[j]), Y(v[j])) : g.lineTo(X(t[j]), Y(v[j])); first = false; }
+  }
+  g.stroke();
+  g.fillStyle = C("--bad"); (o.flags || []).forEach(f => { g.beginPath(); g.arc(X(t[f.i]), Y(v[f.i]), 2.6, 0, 7); g.fill(); });
+}
+
+// ---------- render ----------
+function render(){
+  if (!DATA) return;
+  const L = parseLimits($("limits").value), k = Number($("k").value) || 6;
+  const charts = $("charts"); charts.innerHTML = ""; FLAGS = {};
+  let rows = "<tr><th>channel</th><th>n</th><th>min</th><th>max</th><th>mean</th><th>std</th><th>flagged</th><th>first flag</th></tr>";
+  Object.entries(DATA.ch).forEach(([name, v]) => {
+    const f = detect(v, L[name], k); FLAGS[name] = f;
+    const card = document.createElement("div"); card.className = "card";
+    const cv = document.createElement("canvas"); cv.dataset.ch = name; card.appendChild(cv); charts.appendChild(card);
+    draw(cv, DATA.t, v, {title: name + (L[name] ? `  [${L[name][0]}, ${L[name][1]}]` : ""), lim: L[name], flags: f});
+    const s = stats(v), d = x => x === undefined ? "" : Number(x).toPrecision(5);
+    rows += `<tr data-ch="${name}"><td>${name}</td><td>${s.n}</td><td>${d(s.min)}</td><td>${d(s.max)}</td><td>${d(s.mean)}</td><td>${d(s.std)}</td><td class="nflag">${f.length}</td><td>${f.length ? fmtT(DATA.t[f[0].i]) + " " + f[0].why.join("+") : ""}</td></tr>`;
+  });
+  $("stats").innerHTML = rows;
+  const last = DATA.t.length - 1;
+  $("tiles").innerHTML = Object.entries(DATA.ch).map(([n, v]) => {
+    const l = L[n], bad = l && (v[last] < l[0] || v[last] > l[1]);
+    return `<div class="tile ${bad ? "bad" : ""}"><div class="n">${n}</div><div class="v">${Number(v[last]).toPrecision(4)}</div><div class="n">${fmtT(DATA.t[last])}</div></div>`;
+  }).join("");
+}
+function loadText(text, src){
+  try { DATA = parseCSV(text); render(); setStatus(`${src}: ${DATA.t.length} rows, ${Object.keys(DATA.ch).length} channels`); }
+  catch (e){ setStatus("CSV error: " + e.message); }
+}
+
+// ---------- sample data (synthetic, same idea as common/synth.py) ----------
+function sampleCSV(n = 1440){
+  let s = "time,temp_det_C,bus_V,hv_bias_V,count_rate\n", seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, nrm = () => Math.sqrt(-2*Math.log(rnd()+1e-12))*Math.cos(2*Math.PI*rnd());
+  let hv = 100;
+  for (let i = 0; i < n; i++){
+    const ph = 2*Math.PI*i*10/7650; let T = -5 + 12*Math.sin(ph) + 0.3*nrm(), V = 28 + 0.03*nrm(), C = 75 + 15*Math.cos(ph) + 8*nrm();
+    if (i === 300) T += 25; if (i >= 600 && i < 630) V -= 1.6; if (i < 800 || i > 1000) hv = 100 + 0.2*nrm(); if (i >= 1200 && i < 1300) C += 1500*Math.exp(-(i-1200)/20);
+    s += `${1798761600 + i*10},${T.toFixed(3)},${V.toFixed(3)},${hv.toFixed(3)},${Math.round(C)}\n`;
+  }
+  return s;
+}
+
+// ---------- API mode ----------
+const api = () => ($("api").value.trim() || (location.protocol.startsWith("http") ? location.origin : "http://localhost:8000")).replace(/\/$/, "");
+async function getJSON(p){ const r = await fetch(api() + p); if (!r.ok) throw new Error(p + " → HTTP " + r.status); return r.json(); }
+async function refreshAPI(){
+  try {
+    setStatus("loading from " + api() + " …");
+    const chans = await getJSON("/channels");
+    const series = await Promise.all(chans.map(c => getJSON(`/telemetry?channel=${encodeURIComponent(c.name)}&limit=100000`)));
+    const base = series.reduce((a, b) => b.t.length > a.t.length ? b : a, series[0]);
+    const lim = []; DATA = {t: base.t, ch: {}};
+    series.forEach(s => {                                   // align every channel on the longest time axis
+      if (!s.t.length) return; const m = new Map(s.t.map((t, i) => [t, s.v[i]]));
+      DATA.ch[s.channel] = base.t.map(t => m.has(t) ? m.get(t) : NaN);
+      if (s.lo !== null && s.hi !== null) lim.push(`${s.channel}:${s.lo}:${s.hi}`);
+    });
+    $("limits").value = lim.join(", "); render();
+    const al = await getJSON("/alerts?limit=20");
+    $("alerts").innerHTML = "<tr><th>time</th><th>channel</th><th>value</th><th>rule</th><th>severity</th></tr>" +
+      (al.map(a => `<tr><td>${new Date(a.t*1000).toISOString().replace("T"," ").slice(0,19)}</td><td>${a.channel}</td><td>${Number(a.value).toPrecision(4)}</td><td>${a.rule}</td><td>${a.severity}</td></tr>`).join("") || "<tr><td>no alerts</td></tr>");
+    setStatus(`API ${api()}: ${Object.keys(DATA.ch).length} channels, ${DATA.t.length} samples, ${al.length} alerts, ${new Date().toISOString().slice(11,19)}Z`);
+  } catch (e){ setStatus("API error: " + e.message + " (is the server running? CORS?)"); }
+}
+let timer = null;
+$("auto").onchange = e => { clearInterval(timer); if (e.target.checked) timer = setInterval(refreshAPI, 5000); };
+$("btnConnect").onclick = refreshAPI;
+$("btnPush").onclick = async () => {
+  try { const r = await fetch(api() + "/ingest/csv", {method: "POST", headers: {"content-type": "text/csv"}, body: $("csv").value});
+        const j = await r.json(); setStatus(r.ok ? `sent: ${j.inserted} samples, ${j.alerts} alerts` : "API said: " + JSON.stringify(j)); }
+  catch (e){ setStatus("send failed: " + e.message); }
+};
+$("btnSample").onclick = () => { $("csv").value = sampleCSV(); loadText($("csv").value, "sample"); };
+$("btnPlot").onclick = () => loadText($("csv").value, "pasted");
+$("file").onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => { $("csv").value = t.length < 2e5 ? t : ""; loadText(t, f.name); }); };
+$("btnExport").onclick = () => {
+  let s = "channel,time,value,why\n"; Object.entries(FLAGS).forEach(([n, f]) => f.forEach(x => s += `${n},${DATA.t[x.i]},${DATA.ch[n][x.i]},${x.why.join("+")}\n`));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([s], {type: "text/csv"})); a.download = "flags.csv"; a.click();
+};
+window.addEventListener("resize", () => render());
+if (location.protocol.startsWith("http")) refreshAPI();      // served by B3 at "/" -> connect automatically
+</script>
+</body>
+</html>
