@@ -71,3 +71,9 @@ R24.3 circuit breaker 600 -> 14 calls during outage, jittered exponential backof
 R25.1 1 ev/s rate plot: 1-s bins mostly empty → adaptive N≥100 bins + Poisson 68 % band
 R25.2 LTTB downsample 200k→2000 keeps 1-sample spike vs stride subsampling
 R25.3 alarm flood UI: dedupe (channel,rule) window, unacked>severity>recent sort, toast cap + rate limit
+R26.1 conformal band per regime (eclipse/sun) vs Gaussian global sd, coverage + 0.5 C fault
+R26.2 fault isolation PCA vs RBC vs conditional: tie, isolatable fault size table
+R26.3 BOCPD Poisson-Gamma on 1/s counts, -30 % detected 280 s, no post-change rate needed
+R27.1 Flux mode integer-only log-binned histogram (CLZ + 3 mantissa bits), 112 bins for 14-bit ADC
+R27.2 event builder 2 clock domains: 32-bit 40 MHz wrap, 3.2 s offset > 1 s spacing, 50 ppm drift
+R27.3 FPGA trigger golden model (clock loop) vs numpy fast model bit-exact, dead time, accidentals
