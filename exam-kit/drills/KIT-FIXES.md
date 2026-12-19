@@ -25,3 +25,4 @@
 | 19 | code/pulse_kit.py | ADDED calib_fit (effective variance, cov, AIC), energy_unc, fit_moyal, temp_gain_correct | r19.py asserts (slope within 0.03 %/degC, MPV < 0.5 keV) |
 - R20 (19 Dec 16:25 UTC): pipeline_kit DecoderRegistry; sql_kit COMPLETENESS_SQL, RELEASE_GATE_SQL, LINEAGE_SQL. Tested by drills/code/r20.py.
 | 21 | code/gnc_kit.py | ADDED propagate_lunar (J2 + Earth 3rd body), periapsis_alt_series, slew_time_bang_bang, wheel_saturation_time, doppler_profile | r21.py asserts (2-body conserves, Doppler 45–47 kHz, slew formula) |
+| 22 | code/design_kit.py | ADDED availability (series/parallel), erlang_c, workers_for_wait | r22.py asserts |

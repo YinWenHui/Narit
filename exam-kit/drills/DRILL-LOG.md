@@ -262,3 +262,21 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R21.3 (8 pts)** I = 25 kg m², wheel torque 10 mNm, rate limit 1 °/s (assumed). Slew times for 10/90/180°. A 0.4 Nms wheel sees a 2 µNm secular torque: saturation time and how to desaturate at the Moon.
 - Answer ‹V›: bang-bang t = 2√(θI/T): 41.8 / 125.3 / 177.2 s; with 1 °/s limit 41.8 / 133.6 / 223.6 s (trapezoid t = θ/ω + ωI/T). Saturation 0.4/2e-6 = 2.3 days → thruster desaturation (Moon has no global magnetic field, so magnetorquers don't work).
 - Lesson R21: "LEO habits" fail at the Moon: no SAA, no magnetorquers, no GPS, mascons dominate orbit decay, Doppler/light time matter for timing.
+
+## Audit note 3 (20 Dec 00:50 Bangkok, audit thread) — red-team of R15–R21
+- Re-computed ✓: R18.1 KL 0.0503/s; R19.1 line energies (Pu-239 5.157 ‹V› LSENS; Am-241 5.486 ‹V›; Cm-244 5.805 ‹S›); R21.1 lunar J2 2.03e-4 ‹S›, mascons drive LLO decay ‹S›; R21.2 ±46.0 kHz, 40.9 Hz/s, light time 1.212–1.353 s; R21.3 slews 41.8/125.3/177.2 s, saturation 2.3 d, no magnetorquers at Moon ✓; R15.2 α 3 % ≈ ICRC rate ratio 0.001/0.034 ✓; R17.3 Bangkok UTC+7 no DST ✓.
+- R16.1 fix ‹V› [p-asr2026-full]: MATCH is NOT "7 layers × 16 ch, 14-bit". Real: 4 DSSD layers × 16 ch, 14-bit ADC + 3 BGO layers × 4 ch (16 SiPM summed), 12-bit ADC → 76 ch. Format idea still fine; say "4-bit layer + 4-bit channel + 14-bit ADC (BGO uses 12 of 14)".
+- R19.2 fix: MPV ~84 keV is for ~300 µm Si. MATCH DSSD is 600 µm ‹V› [p-icrc-match-full] → MIP MPV ≈ 170–180 keV (≈0.29 keV/µm, from Landau theory ‹S›). Statistics-vs-time conclusion unchanged.
+- R19.3: 117.8 min = 100 km orbit; MATCH ~200 km → 127.5 min. Assumed value, fine as drill.
+| 22 | R22.1 | architecture: end-to-end availability, where to add redundancy | harder (cycle 3) | ~3 min | 2 | design_kit.availability (new) |
+| 22 | R22.2 | architecture: ingest worker sizing after pass dump (Erlang C) | harder | ~2 min | 2 | design_kit.erlang_c, workers_for_wait (new) |
+| 22 | R22.3 | architecture: security zones TM in / TC out / science users | harder | ~2 min | 2 | reuses mermaid_eam |
+
+## Round 22 (19 Dec 17:40 UTC) architecture cycle 3, harder — solver `code/r22.py` (lunar orbit, quiet trigger ~1/s)
+**R22.1 (10 pts)** Ground chain: partner delivery 98 %, ingest 99.5 %, queue 99.9 %, DB 99.9 %, app 99 % (all assumed). End-to-end availability? Budget allows two improvements: which?
+- Answer ‹V computed›: series product = 96.34 % (≈ 13 data-days/yr at risk). 2× ingest → 96.82 %, 2× app → 97.31 %, replay/re-request at delivery (cuts its loss 10×) → 98.11 %, all → 99.59 %. Fix the weakest link (external delivery: re-request + immutable L0) before buying servers; an app outage loses VIEW, not data, if the design stores first and displays second.
+**R22.2 (8 pts)** A pass dump arrives at 2 Mbit/s in 1 kB packets (244 pkt/s); service time 2 or 5 ms/packet. Workers for mean queue wait ≤ 50 ms? Quiet live rate?
+- Answer ‹V›: M/M/c (Erlang C): 2 ms → 1 worker (ρ 49 %, Wq 1.9 ms); 5 ms → 2 workers (ρ 61 %, Wq 3.0 ms). Quiet live ~0.05 pkt/s (1 trigger/s × 30 B + 200 bit/s HK, assumed) → size for dumps and SEP bursts, not the quiet rate; durable queue absorbs the rest. Keep ρ < ~70 % for headroom.
+**R22.3 (8 pts)** Draw security zones for TM in, TC out and science users; list the rules.
+- Answer: Mermaid from `mermaid_eam` (station → DMZ → one-way diode → ops zone → pull-replicated science zone → public portal; separate TC gateway with 2-person approval + signed TC). Rules: no inbound from science/web to ops, TC path separate, scan+checksum in DMZ, immutable L0 (WORM) against ransomware, MFA/least privilege/vault/separate audit log. (OT/IT segmentation, same idea as IEC 62443 zones and conduits ‹U: standard named from memory›.)
+- Lesson R22: harder architecture marks = numbers for availability and capacity + a security boundary, not more boxes.

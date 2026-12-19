@@ -107,3 +107,33 @@ def backlog_drain(gen_per_day, capacity_per_day, outage_days, burst_factor=1.0, 
     extra = gen_per_day * (burst_factor - 1) * burst_days
     backlog = gen_per_day * outage_days + extra; spare = capacity_per_day - gen_per_day
     return dict(backlog=backlog, spare_per_day=spare, drain_days=(backlog / spare if spare > 0 else float('inf')))
+
+
+# ---------------------------------------------------------------- drill R22 helpers (19 Dec): availability, queueing, zones
+def availability(chain):
+    """chain: list of stages in SERIES; each stage = float A or list of floats (redundant PARALLEL units, any one is enough).
+    Returns end-to-end availability and per-stage values. A = MTBF/(MTBF+MTTR)."""
+    per = []
+    for s in chain:
+        if isinstance(s, (list, tuple)):
+            u = 1.0
+            for a in s: u *= (1 - a)
+            per.append(1 - u)
+        else: per.append(float(s))
+    tot = 1.0
+    for a in per: tot *= a
+    return tot, per
+
+def erlang_c(lam, mu, c):
+    """M/M/c: probability an arrival waits, mean wait Wq (same time unit as 1/mu). lam arrivals/s, mu service/s per worker."""
+    import math
+    a = lam / mu; rho = a / c
+    if rho >= 1: return 1.0, float('inf'), rho
+    s = sum(a**k / math.factorial(k) for k in range(c)); top = a**c / math.factorial(c) / (1 - rho)
+    pw = top / (s + top); return pw, pw / (c * mu - lam), rho
+
+def workers_for_wait(lam, mu, max_wait_s, c_max=256):
+    for c in range(1, c_max + 1):
+        pw, wq, rho = erlang_c(lam, mu, c)
+        if wq <= max_wait_s: return c, pw, wq, rho
+    return None
