@@ -412,3 +412,37 @@ class DecoderRegistry:
         v = dict(zip(names, struct.unpack(fmt, data[1:])))
         for f, (a, b) in sc.items(): v[f] = a * v[f] + b
         v['layout'] = layout; return v, None
+
+# ---------------------------------------------------------------- drill R30 (20 Dec): DAG rebuild, dropbox manifest, Parquet layout
+import hashlib as _hl, json as _json, os as _os
+
+def dag_rebuild(dag, inputs_hash, built):
+    """dag: product -> list of inputs (files, configs, or other products). inputs_hash: leaf name -> content hash.
+    built: product -> hash recorded at last build (hash of its inputs' hashes). Returns (to_rebuild in topological order,
+    new hashes). Rebuild only when an input's content hash changed (make-like, but content-based, not mtime)."""
+    order, seen = [], set()
+    def visit(n):
+        if n in seen or n not in dag: return
+        for d in dag[n]: visit(d)
+        seen.add(n); order.append(n)
+    for n in dag: visit(n)
+    h = dict(inputs_hash); todo = []
+    for n in order:
+        h[n] = _hl.sha256('|'.join(f'{d}:{h[d]}' for d in sorted(dag[n])).encode()).hexdigest()[:12]
+        if built.get(n) != h[n]: todo.append(n)
+    return todo, h
+
+def scan_dropbox(folder):
+    """Partner delivery folder. Accept a file only if: <name>.done marker exists AND manifest.json lists it with matching
+    size + sha256. Partial uploads (no .done), corrupt or unlisted files are reported, never ingested. Returns dict."""
+    man_p = _os.path.join(folder, 'manifest.json'); man = _json.load(open(man_p)) if _os.path.exists(man_p) else {}
+    ok, partial, bad, unlisted = [], [], [], []
+    for f in sorted(_os.listdir(folder)):
+        if f in ('manifest.json',) or f.endswith('.done') or f.endswith('.tmp'): continue
+        p = _os.path.join(folder, f)
+        if not _os.path.exists(p + '.done'): partial.append(f); continue
+        if f not in man: unlisted.append(f); continue
+        b = open(p, 'rb').read()
+        if len(b) != man[f]['size'] or _hl.sha256(b).hexdigest() != man[f]['sha256']: bad.append(f); continue
+        ok.append(f)
+    return dict(ok=ok, partial=partial, bad=bad, unlisted=unlisted)

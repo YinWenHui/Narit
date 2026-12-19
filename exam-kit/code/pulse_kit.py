@@ -98,3 +98,54 @@ def temp_gain_correct(adc, temp, peak_fn, nbins=6, T_ref=None):
     b, a = np.polyfit(Tc, P, 1); T_ref = np.mean(Tc) if T_ref is None else T_ref
     corr = adc * (a + b * T_ref) / (a + b * temp)
     return corr, b / (a + b * T_ref), list(zip(Tc, P))
+
+
+# ---------------------------------------------------------------- drill R29 helpers
+def fit_peak_poisson(x_edges, counts, p0, bg='const'):
+    """Binned Poisson maximum-likelihood (Cash) fit of Gaussian + const background. Use when bins have < ~10
+    counts (low rate / short runs): least-squares with sigma=sqrt(n) (Neyman) biases area LOW and drops empty bins.
+    p0 = (A_area, mu, sigma, b_per_bin). Returns (params, errors from inverse Hessian, cash value)."""
+    from scipy.optimize import minimize
+    from scipy.stats import norm
+    e = np.asarray(x_edges, float); n = np.asarray(counts, float)
+    def model(p):
+        A, mu, s, b = p; return A * np.diff(norm.cdf(e, mu, abs(s))) + max(b, 0)
+    def nll(p):
+        m = np.clip(model(p), 1e-12, None); return float((m - n * np.log(m)).sum())
+    r = minimize(nll, p0, method='Nelder-Mead', options=dict(xatol=1e-8, fatol=1e-10, maxiter=20000))
+    # numerical Hessian for errors
+    p = r.x; h = np.maximum(np.abs(p) * 1e-4, 1e-6); H = np.zeros((4, 4))
+    for i in range(4):
+        for j in range(4):
+            ei = np.eye(4)[i] * h[i]; ej = np.eye(4)[j] * h[j]
+            H[i, j] = (nll(p + ei + ej) - nll(p + ei - ej) - nll(p - ei + ej) + nll(p - ei - ej)) / (4 * h[i] * h[j])
+    err = np.sqrt(np.clip(np.diag(np.linalg.pinv(H)), 0, None)); return p, err, 2 * r.fun
+
+def fit_peak_neyman(x_edges, counts, p0):
+    """Least squares with sigma = sqrt(n), empty bins dropped (the common wrong default) — for comparison."""
+    from scipy.optimize import curve_fit
+    from scipy.stats import norm
+    e = np.asarray(x_edges, float); n = np.asarray(counts, float); c = 0.5 * (e[1:] + e[:-1]); w = np.diff(e)
+    f = lambda x, A, mu, s, b: A * norm.pdf(x, mu, abs(s)) * w[0] + b
+    m = n > 0; p, C = curve_fit(f, c[m], n[m], p0=p0, sigma=np.sqrt(n[m]), absolute_sigma=True, maxfev=20000)
+    return p, np.sqrt(np.diag(C))
+
+def snip_background(y, iters=20, lls=True, smooth=0):
+    """SNIP (Statistics-sensitive Non-linear Iterative Peak-clipping) background estimate for spectra.
+    LLS transform log(log(sqrt(y+1)+1)+1) compresses dynamic range. iters ~ peak FWHM in bins.
+    smooth=k: moving average of 2k+1 bins first. Without it min-clipping follows DOWNWARD Poisson
+    fluctuations -> background biased low by ~1-2 sigma per bin (drill R29.2: +5400 on a 5000-count peak)."""
+    y = np.asarray(y, float)
+    if smooth: y = np.convolve(np.pad(y, smooth, mode='edge'), np.ones(2 * smooth + 1) / (2 * smooth + 1), 'valid')
+    v = np.log(np.log(np.sqrt(y + 1) + 1) + 1) if lls else y.copy()
+    for p in range(1, iters + 1):
+        a = v.copy(); a[p:-p] = np.minimum(v[p:-p], 0.5 * (v[:-2 * p] + v[2 * p:])); v = a
+    return (np.exp(np.exp(v) - 1) - 1) ** 2 - 1 if lls else v
+
+def sipm_saturation(npe, ncells):
+    """Fired cells for npe photo-electrons on a SiPM with ncells microcells (no recovery): N(1 - exp(-npe/N))."""
+    return ncells * (1 - np.exp(-np.asarray(npe, float) / ncells))
+
+def sipm_desaturate(nfired, ncells):
+    """Inverse: npe = -N ln(1 - nfired/N). Diverges near nfired -> N: flag > 0.9 N as saturated."""
+    f = np.clip(np.asarray(nfired, float) / ncells, 0, 0.999999); return -ncells * np.log(1 - f)

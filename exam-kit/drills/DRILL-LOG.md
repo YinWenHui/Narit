@@ -352,3 +352,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R28.3 (8 pts)** A +0.3 °C/h warming starts after 4 h but is invisible under the ±12 °C orbit swing. Show it.
 - Answer ‹V›: superposed-epoch / orbit-fold matrix (orbit # × phase bin) minus the first 2 orbits → offsets 0, 0, 0.25, 0.84, 1.43, 2.02, 2.35 °C; visible from orbit 3 (onset at orbit 2.0). White columns = occultation (no data, not zero).
 - Lesson R28: in lunar orbit the data are gappy and mode-dependent: always normalise by Δt, condition limits on mode, and remove the orbit cycle before looking for trends.
+| 29 | R29.1 | signals: Poisson ML vs Neyman chi2 low counts | harder (cycle 3) | ~3 min | 4 | pulse_kit.fit_peak_poisson/fit_peak_neyman (new) |
+| 29 | R29.2 | signals: background under peak on steep continuum | harder (cycle 3) | ~6 min (1 fail) | 4 | pulse_kit.snip_background (new, smooth added) |
+| 29 | R29.3 | signals: SiPM saturation fit + desaturation | harder (cycle 3) | ~2 min | 3 | pulse_kit.sipm_saturation/sipm_desaturate (new) |
+
+## Round 29 (19 Dec 18:27 UTC, stream B) detector signals + peak fitting cycle 3 — solver `code/r29.py`
+**R29.1 (10 pts)** At ~1 trigger/s an in-flight calibration peak has only ~150 counts in 100 bins (most bins 0–3 counts). Fit it without bias.
+- Answer ‹V› (300 toys): binned Poisson ML (Cash, minimise Σ m − n ln m): area 149.9 (true 150), σ 40.0 keV (true 40), bg 0.30. Neyman χ² (σ = √n, empty bins dropped): area 119.8 (−20 %), σ 34.9 keV, bg 1.08 (×3.6). Both get μ right. One fit: μ = 5.4880 ± 0.0029 MeV (≈ σ/√N). Rule: < ~10 counts/bin → likelihood, not least squares (or unbinned ML).
+**R29.2 (10 pts)** A 5000-count line sits on a steep exponential continuum (×7 over 120 channels). Get its net area.
+- Answer ‹V›: straight-line sidebands 3273 (−1727, line sits above a convex curve); SNIP (24 iters) +5425 raw, +1843 with 13-bin smoothing (bg low ~1.4 %/bin: min-clipping follows downward Poisson fluctuations and curvature); local fit Gaussian + exponential over ±60 ch: 5056 ± 378 ✓. Rule: SNIP for display/peak search; areas from a local model fit with a justified background shape. **Fail on 1st try**: assumed SNIP unbiased.
+**R29.3 (8 pts)** BGO light is read by SiPMs; big alpha/HZE signals saturate. Model and correct it.
+- Answer ‹V›: fired = N(1 − e^(−npe/N)); fit N from LED/calibration points → 14455 ± 216 (true 14400, 50 µm cells on 6 mm assumed ‹U›); at 25 k pe only 11770 cells fire (−53 %); a linear calib from low points reads 12.7 k pe. Desaturate npe = −N ln(1 − fired/N): errors within ±4 %; flag fired > 0.9 N (log diverges). Also cell recovery time matters for long BGO pulses (300 ns) ‹U›.
+- Lesson R29: low counts → likelihood; background shape must be justified (SNIP is not an area tool); nonlinear sensors need a physical model + saturation flag.
+| 30 | R30.1 | pipeline: content-hash DAG, minimal rebuild after calib/code change | harder (cycle 3) | ~2 min | 2 | pipeline_kit.dag_rebuild (new) |
+| 30 | R30.2 | pipeline: partner drop folder, manifest + .done, partial/corrupt/unlisted | harder | ~2 min | 2 | pipeline_kit.scan_dropbox (new) |
+| 30 | R30.3 | pipeline: L1 Parquet layout, small files vs day partitions, pruning | harder | ~3 min | 3 | uses pyarrow (pip install pyarrow) |
+
+## Round 30 (19 Dec 18:33 UTC) pipeline design cycle 3, harder — solver `code/r30.py` (needs `pip install pyarrow` for R30.3)
+**R30.1 (8 pts)** Products: L1_hk(L0_hk, hk_calib), L1_events(L0_sci, strip_calib, pedestal), L2_spectrum(L1_events, code), L2_rates(L1_events, L1_hk), L3_quicklook(L2_spectrum, L2_rates), L3_hk_trend(L1_hk). A new strip calibration arrives; later the spectrum code changes. What do you rebuild, and how does the pipeline know?
+- Answer ‹V›: DAG + content hashes (hash of inputs' hashes, not file mtimes): strip calib → L1_events, L2_spectrum, L2_rates, L3_quicklook (not L1_hk, not L3_hk_trend); code change → L2_spectrum, L3_quicklook. Record the hashes per product (provenance, links to R20.3 lineage). Tools: Make/Snakemake/Airflow/Dagster ‹G›.
+**R30.2 (6 pts)** Partner (e.g. CNSA delivery) drops pass files into an SFTP folder. Some are still uploading, one was corrupted, one isn't in the manifest. Ingest safely.
+- Answer ‹V›: accept a file only with `.done` marker AND manifest size + SHA-256 match → ok 000/002/004, partial 003 (wait), bad 001 (re-request), unlisted stray (quarantine). Writer side: upload as `.tmp`, atomic rename, then `.done`.
+**R30.3 (8 pts)** 30 days of L1 events at ~1 trigger/s (2.6 M rows). File layout for analysis queries like "layer 2 on day 17"?
+- Answer ‹V›: Parquet (columnar, typed int8/int16, compressed): 32 MB vs ~83 MB CSV (assumed). One file per pass = 360 small files, query 67 ms; compacted + partitioned by day (hive `day=17/`) = 30 partitions, query 4 ms (partition pruning + fewer file opens), same 21 575 rows. Rule: target ~100 MB–1 GB files, compact small pass files daily, partition by time, sort by layer/strip inside.
+- Lesson R30: pipeline marks = what is rebuilt when inputs change (provenance), how partial deliveries are rejected, and data layout for the queries scientists actually run.

@@ -32,3 +32,5 @@
 | 26 | code/ai_edge_kit.py | ADDED conformal_threshold, isolate_fault (pca/rbc/conditional), bocpd_poisson | r26.py asserts; R26.2 hypothesis rejected and recorded |
 - R27 (19 Dec 18:25 UTC): new code/onboard_kit.py (log_bin_int, log_bin_edges, unwrap_counter, match_clock_domains with all-pairs coarse offset, trigger_golden, trigger_fast). Tested by drills/code/r27.py.
 | 28 | code/tmkit.py | ADDED rate_jump_flags, mode_limit_flags, plot_gappy, orbit_fold | r28.py asserts |
+- R29 (19 Dec 18:45 UTC): pulse_kit fit_peak_poisson (Cash + Hessian errors), fit_peak_neyman, snip_background (+smooth, bias documented), sipm_saturation/sipm_desaturate. Tested by drills/code/r29.py.
+| 30 | code/pipeline_kit.py | ADDED dag_rebuild (content hash), scan_dropbox (manifest + .done) | r30.py asserts; R30.3 needs pyarrow |

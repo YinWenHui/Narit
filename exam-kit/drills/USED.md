@@ -80,3 +80,9 @@ R27.3 FPGA trigger golden model (clock loop) vs numpy fast model bit-exact, dead
 R28.1 variable cadence + occultation gaps: per-second jump with gap guard, NaN-broken plot
 R28.2 mode-aware limit table (MATCH modes) + settle time vs flat limits
 R28.3 orbit-fold superposed-epoch heatmap shows +0.3 C/h warming under +-12 C cycle
+R29.1 150-count cal peak: Poisson ML (Cash) unbiased vs Neyman chi2 area -20 %, sigma low, 300 toys
+R29.2 peak on steep exp continuum: straight-line sidebands vs SNIP (noise-clipping bias) vs local exp+gauss fit
+R29.3 BGO SiPM saturation N(1-exp(-npe/N)): fit N cells, desaturate, flag > 0.9 N
+R30.1 content-hash DAG minimal rebuild after strip calib / code change
+R30.2 partner drop folder: manifest sha256 + .done marker, partial/bad/unlisted
+R30.3 L1 Parquet: 360 small pass files vs day partitions, pruning 67 -> 4 ms
