@@ -1,0 +1,37 @@
+# Used drill problems (IDs + one-line gist)
+R1.1 E/M/A monitoring diagram + FMEA (orbiter relay, 40 HK ch)
+R1.2 store-and-forward sizing 16 kbit/s, 2 passes/day, 15-min alarm latency → onboard
+R1.3 alarm storm after latch-up → root-cause grouping
+R2.1 slow dashboard query: function on column + LIKE, covering index
+R2.2 bitemporal per-strip calibration, retroactive fix, as-reported vs best
+R2.3 retention tiers raw/1min/1h storage 10 y
+R3.1 two-station out-of-order HK, event-time windows + watermark + late corrections
+R3.2 consumer crash mid-batch, offset committed in same txn, replay idempotent
+R3.3 30-day query: keyset pagination + min-max decimation + token bucket
+R4.1 live strip hit map 2x32x32 at 2000 ev/s, rAF + typed arrays, log scale, decay
+R4.2 ring buffer 600 s rate plot + stale-data banner
+R4.3 alarm FSM unack/ack/RTN/shelve, colour-blind safe
+R6.1 ASM 0x1ACFFC1D frame sync in noisy stream, CRC reject false ASM, flywheel lock
+R6.2 downlink scheduler: drop expired, prio > deadline > FIFO, byte budget greedy (heap)
+R6.3 dead-time simulator non-paralyzable/paralyzable vs formula
+R5.1 int8 autoencoder 12-8-3-8-12 onboard: params/MACs/latency + AUC float vs int8
+R5.2 EVT/POT GPD threshold for 1 FA/30 days from 2 days heavy-tailed scores
+R5.3 Mahalanobis p=40 n=50: ill-conditioned cov, Ledoit-Wolf shrinkage
+R7.1 contextual anomaly: leakage current vs temperature (log fit residual), limits miss +30 % at cold
+R7.2 SAA-aware rate anomaly: lat/lon bin baseline, ground-track coverage needs >= 1 day training
+R7.3 N-of-M persistence: FA/day (binomial) vs detection delay, 2-sigma step
+R8.1 trapezoid shaper + pole-zero vs naive max-baseline (resolution, ballistic deficit)
+R8.2 pile-up: fast/slow filters, neighbour window + flat-top check, false sum peak removed
+R8.3 Am-241 5.486/5.443 doublet: fixed separation + ratio, single-EMG bias, gain degeneracy
+R9.1 time correlation OBT->UTC (CUC 4+2), variable ground delay → lower-envelope fit, 35 ppm drift
+R9.2 onboard reboot OBT reset → clock epochs, naive OBT sort interleaves
+R9.3 idempotent ingest (PK + INSERT OR IGNORE) + SQL LAG gap report with 14-bit wrap per APID/epoch
+R10.1 lunar 100 km polar orbit: period, max eclipse, beta*, battery Wh
+R10.2 Earth occultation fraction from lunar polar orbit + X-band link + daily MB
+R10.3 TRIAD zenith/Sun attitude quaternion, panel-Sun angle, pointing error
+R11.1 E/M/A MATCH ground segment via CNSA delivery, multi-station merge_best (CRC > bit err > earliest)
+R11.2 sizing: geometric factor → GCR event rate, event budget, SEP x1000 → Flux mode, 5-y storage
+R11.3 3-day delivery outage + SEP burst: backlog drain vs capacity + FMEA ranked
+R12.1 avg-of-avg bug with link dropout; n/sum/sumsq/min/max rollup + late-window refresh
+R12.2 latest-value upsert WHERE excluded.t > latest.t vs INSERT OR REPLACE
+R12.3 NoSQL bucket pattern per minute vs relational events, 16 MB limit, json_each histogram

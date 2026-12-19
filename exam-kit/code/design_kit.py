@@ -1,0 +1,106 @@
+"""design_kit: fast helpers for architecture/design questions (added by drill round 1, 19 Dec 2026).
+fmea(rows)            -> markdown failure-mode table with RPN = S*O*D, sorted
+mermaid_eam(...)      -> Edge/Middleware/Application Mermaid flowchart text
+store_forward(...)    -> onboard + ground buffer sizing, drain time, worst-case alarm latency
+group_alarms(...)     -> collapse an alarm storm into root-cause incidents (dependency tree + time window)
+All numbers you pass in are YOUR assumptions: label them (assumed) in the answer."""
+from dataclasses import dataclass
+
+def fmea(rows, top=None):
+    """rows: list of (component, failure_mode, effect, S, O, D, detection, mitigation); S,O,D in 1..10.
+    D = 10 means hard to detect. Returns markdown table sorted by RPN (desc)."""
+    out = []
+    for r in rows:
+        c, m, e, s, o, d, det, mit = r
+        out.append((s * o * d, c, m, e, s, o, d, det, mit))
+    out.sort(key=lambda x: -x[0])
+    if top: out = out[:top]
+    lines = ['| # | component | failure mode | effect | S | O | D | RPN | detection | mitigation |',
+             '|---|---|---|---|---|---|---|---|---|---|']
+    for i, (rpn, c, m, e, s, o, d, det, mit) in enumerate(out, 1):
+        lines.append(f'| {i} | {c} | {m} | {e} | {s} | {o} | {d} | **{rpn}** | {det} | {mit} |')
+    return '\n'.join(lines)
+
+def mermaid_eam(edge, middleware, application, links, title=None):
+    """edge/middleware/application: dict id->label. links: list of (src, dst, label or '').
+    Returns Mermaid 'flowchart LR' with 3 subgraphs. Paste into Notion/Obsidian/mermaid.live."""
+    def sg(name, d):
+        body = '\n'.join(f'    {k}["{v}"]' for k, v in d.items())
+        return f'  subgraph {name}\n{body}\n  end'
+    s = ['flowchart LR']
+    if title: s.insert(0, f'%% {title}')
+    s += [sg('Edge', edge), sg('Middleware', middleware), sg('Application', application)]
+    for a, b, lab in links:
+        s.append(f'  {a} -->|{lab}| {b}' if lab else f'  {a} --> {b}')
+    return '\n'.join(s)
+
+@dataclass
+class SF:
+    gen_bps: float; onboard_bytes: float; ground_outage_s: float; downlink_bps: float
+    max_gap_s: float; pass_s: float; drain_ok: bool; alarm_latency_s: float
+    def report(self):
+        mb = 1e6
+        return (f'generation {self.gen_bps/1e3:.2f} kbit/s | onboard buffer {self.onboard_bytes/mb:.1f} MB '
+                f'| per-pass volume {self.gen_bps*(self.max_gap_s+self.pass_s)/8/mb:.1f} MB vs pass capacity {self.downlink_bps*self.pass_s/8/mb:.1f} MB '
+                f'-> drain {"OK" if self.drain_ok else "NOT OK"} | ground queue for outage {self.ground_outage_s/3600:.1f} h '
+                f'= {min(self.downlink_bps*min(self.ground_outage_s, self.pass_s), self.gen_bps*(self.max_gap_s+self.pass_s))/8/mb:.1f} MB (backlog actually sent) | worst alarm latency {self.alarm_latency_s/3600:.2f} h')
+
+def store_forward(gen_bps, passes_per_day, pass_min, downlink_bps, missed_passes=1, margin=2.0,
+                  ground_outage_h=0.0, light_time_s=1.3, ground_proc_s=60):
+    """gen_bps: total generated bit/s (HK+science+overhead). Evenly spaced passes assumed.
+    Onboard buffer = data generated over (missed_passes+1) gaps * margin.
+    Ground queue = what arrives during a DB outage (bounded by pass length)."""
+    day = 86400; pass_s = pass_min * 60
+    max_gap = day / passes_per_day - pass_s
+    onboard = gen_bps * (max_gap + pass_s) * (missed_passes + 1) * margin / 8
+    drain_ok = gen_bps * (day / passes_per_day) <= downlink_bps * pass_s
+    latency = max_gap + light_time_s + ground_proc_s   # event just after LOS waits for next AOS
+    return SF(gen_bps, onboard, ground_outage_h * 3600, downlink_bps, max_gap, pass_s, drain_ok, latency)
+
+def group_alarms(alarms, parent, window_s=5.0):
+    """alarms: list of (t_s, channel). parent: dict channel->upstream channel (e.g. 'bias_V'->'psu_28V').
+    Alarms within window_s whose ancestor also alarmed are folded under the top-most alarmed ancestor.
+    Returns list of incidents: {'root','t0','children'}."""
+    def chain(ch):
+        out = [ch]
+        while ch in parent: ch = parent[ch]; out.append(ch)
+        return out
+    alarms = sorted(alarms); incidents = []
+    for t, ch in alarms:
+        placed = False
+        for inc in incidents:
+            if t - inc['t0'] <= window_s and (inc['root'] in chain(ch) or ch in inc['children']):
+                inc['children'].append(ch); placed = True; break
+        if not placed:
+            # if this alarm is an ancestor of an open incident's root, it becomes the new root
+            for inc in incidents:
+                if t - inc['t0'] <= window_s and ch in chain(inc['root']):
+                    inc['children'].append(inc['root']); inc['root'] = ch; placed = True; break
+        if not placed: incidents.append({'root': ch, 't0': t, 'children': []})
+    return incidents
+
+
+# ---------------------------------------------------------------- drill R11 helpers
+def merge_best(copies, key=('apid', 'seq', 'obt')):
+    """Multi-station / multi-delivery merge: several copies of the same frame arrive (station A, B, CNSA
+    re-delivery). Keep ONE per key: CRC-ok beats bad, then fewer bit errors (if known), then earliest arrival.
+    copies: dicts with key fields + crc_ok, arrival, src. Returns (best list, stats)."""
+    best = {}
+    for c in copies:
+        k = tuple(c[f] for f in key); r = (not c['crc_ok'], c.get('bit_err', 0), c['arrival'])
+        if k not in best or r < best[k][0]: best[k] = (r, c)
+    out = [v[1] for v in best.values()]
+    st = dict(copies=len(copies), unique=len(out), bad_kept=sum(not c['crc_ok'] for c in out),
+              by_src={s: sum(c['src'] == s for c in out) for s in sorted({c['src'] for c in copies})})
+    return out, st
+
+def event_budget(rate_hz, ch_hit, bytes_hit=3, hdr=14, hk_bps=200, overhead=1.15):
+    """Payload data rate: events * (header + hit channels * bytes) + HK, * packet/frame overhead. Returns bit/s."""
+    return (rate_hz * (hdr + ch_hit * bytes_hit) * 8 + hk_bps) * overhead
+
+def backlog_drain(gen_per_day, capacity_per_day, outage_days, burst_factor=1.0, burst_days=0.0):
+    """Ground ingest backlog after an outage (+ optional burst, e.g. solar particle event).
+    Backlog = outage * gen + extra burst volume; drains at (capacity - gen). Returns dict."""
+    extra = gen_per_day * (burst_factor - 1) * burst_days
+    backlog = gen_per_day * outage_days + extra; spare = capacity_per_day - gen_per_day
+    return dict(backlog=backlog, spare_per_day=spare, drain_days=(backlog / spare if spare > 0 else float('inf')))

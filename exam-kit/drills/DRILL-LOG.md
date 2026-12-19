@@ -1,0 +1,161 @@
+# Drill log
+| round | id | topic | diff | solve time | steps | kit fix |
+|---|---|---|---|---|---|---|
+| 1 | R1.1 | architecture: E/M/A monitoring + FMEA | medium | ~4 min (est. 3 min with kit) | 3 | design_kit.fmea, mermaid_eam (new) |
+| 1 | R1.2 | architecture: store-and-forward sizing, alarm latency | medium | ~2 min (est. 1 min) | 2 | design_kit.store_forward (new) |
+| 1 | R1.3 | architecture: alarm storm grouping | medium | ~2 min (est. 1 min) | 2 | design_kit.group_alarms (new) |
+
+## Round 1 (19 Dec 09:37 UTC) architecture design, medium — solver `code/r01.py`
+**R1.1 (15 pts)** Design a telemetry monitoring system for a lunar particle detector (MATCH-like) on an orbiter: 40 HK channels at 1 Hz + science events; downlink only via 2 relay passes/day of 90 min. Give an Edge/Middleware/Application diagram and a failure-mode table (≥6 modes, S/O/D, RPN, mitigation).
+- Answer: Mermaid from `dk.mermaid_eam` (FEE→FPGA limit checks→payload CPU store-and-forward → ground station → ingest (CRC, seq-gap, dedupe, immutable L0) → durable queue → L1 calibration → TSDB; app = rule engine + AI scores + dashboard/ack + on-call notify; TC path with 2-step confirm). FMEA via `dk.fmea(rows)`: top RPN = AI drift of normal (150), wrong calib/limit version (147, silent), stuck sensor (144), memory overflow (112), SEL latch-up (108, highest severity 9 → onboard handling).
+- Lesson: examiners score "detection" column; silent failures (wrong config, stuck sensor) get high D → high RPN. Say S·O·D scale (1–10) and that numbers are assumed ‹U›.
+
+**R1.2 (8 pts)** HK 40 ch × 16 bit @1 Hz in 1 packet/s (12 B header + 2 B CRC), science 30 events/s × 64 B (assumed). 2 passes/day × 90 min at 2 Mbit/s. Size onboard memory for 1 missed pass with 2× margin; does each pass drain the backlog; ground queue for a 4 h DB outage; worst-case alarm latency to ground. Requirement: critical alarm seen ≤ 15 min.
+- Answer ‹V computed›: 752 + 15 360 bit/s = 16.1 kbit/s = 174 MB/day; backlog per pass 87 MB vs capacity 1350 MB → drains OK; onboard 348 MB; ground queue 87 MB; worst alarm latency ≈ 10.5 h ⇒ 15-min requirement impossible via ground → critical protection must be onboard (FPGA limit + safe mode), ground = trending/diagnosis.
+- One call: `dk.store_forward(gen_bps, 2, 90, 2e6, missed_passes=1, margin=2, ground_outage_h=4).report()`
+- Lesson: always turn a latency requirement into "where must the decision live" (edge vs ground). That is the architecture insight graders want.
+
+**R1.3 (6 pts)** After a latch-up power cycle, 25 channels alarm within 2 s. How should the middleware avoid 25 pages to the operator? Show logic.
+- Answer: dependency tree (channel → upstream supply), time window 5 s, fold children under top-most alarmed ancestor, one incident with root cause + child list, hold-off for re-alarm, ack once. `dk.group_alarms(alarms, parent, 5)` → 1 incident root psu_28V with 19 children + separate late temp_3 alarm ‹V tested incl. child-first arrival›.
+- Lesson: name it "alarm flood suppression / root-cause grouping" (ISA-18.2 style ‹U: standard name, not checked today›).
+| 2 | R2.1 | database: slow-query tuning | med-hard | ~3 min (est. 2) | 4 | sql_kit.explain/timed (new) |
+| 2 | R2.2 | database: bitemporal per-strip calibration | med-hard | ~4 min (est. 2) | 3 | sql_kit.CALIB_DDL/calib_at (new) + ORDER BY bug caught |
+| 2 | R2.3 | database: retention tiers 10 y | med-hard | ~1 min | 1 | sql_kit.retention (new) |
+
+## Round 2 (19 Dec 09:47 UTC) database design, medium-hard — solver `code/r02.py`
+**R2.1 (10 pts)** A dashboard query on `hk_sample(channel_id, t, value)` (2.6 M rows here; 500 M in ops) takes seconds: `... JOIN channel c ... WHERE c.name LIKE '%temp_3%' AND datetime(s.t,'unixepoch') >= datetime(?) GROUP BY minute`. Diagnose and fix.
+- Answer ‹V›: EXPLAIN shows `SCAN s` + temp B-trees. Causes: function on indexed column (not sargable), leading-wildcard LIKE, no composite index. Fix: `channel_id = (SELECT id ... name='temp_3') AND t >= ? AND t < ?` + index `(channel_id, t, value)` → `SEARCH USING COVERING INDEX`, 261 ms → 0.9 ms (×290). Ops: rollup table `hk_1min`, time partitions, BRIN on t in PG.
+**R2.2 (10 pts)** Per-strip calibration changes; on 10 Dec a retroactive correction from 1 Dec was found. Design a schema that (a) reproduces energies exactly as published on 5 Dec and (b) gives best current energies.
+- Answer ‹V›: bitemporal insert-only table (valid time + recorded_at). ADC 2186 on strip 7, event 5 Dec: as reported 5.5047 MeV (v2), best now 5.4850 MeV (v2b-retro). ORDER BY valid_from DESC, recorded_at DESC (bug found during drill: the other order picks a late fix for an older period).
+**R2.3 (6 pts)** 40 ch @1 Hz for 10 years: storage with raw 90 d, 1-min 2 y, 1-h forever?
+- Answer ‹V computed, 24 B/row assumed›: 7.46 + 1.68 + 0.14 = 9.3 GB vs 303 GB raw forever. Drop partitions, don't DELETE.
+- Lesson R2: for DB questions show EXPLAIN before/after; versioned config must say "as known at" (bitemporal) to be reproducible.
+| 3 | R3.1 | back end: event-time windows, watermark, late data | hard | ~4 min (est. 2) | 3 | stream_kit.WatermarkWindows (new) |
+| 3 | R3.2 | back end: crash-safe consumer (offset in txn) | hard | ~2 min (est. 1) | 3 | stream_kit.TxConsumer (new) |
+| 3 | R3.3 | back end: keyset paging, min-max decimation, rate limit | hard | ~3 min (est. 1) | 3 | stream_kit.keyset_page/minmax_decimate/TokenBucket (new) |
+
+## Round 3 (19 Dec 09:58 UTC) back end, hard — solver `code/r03.py`
+**R3.1 (12 pts)** HK frames from two ground stations reach the ingest service out of order (normally 0–90 s late, 2 % replayed 200–400 s late). Produce correct 1-minute min/mean/max per channel for the live dashboard. Explain your windowing and what happens to late data.
+- Answer ‹V›: event-time tumbling windows + watermark (max event time − 120 s). Emit when window end < watermark; late rows update the closed window and emit a correction (dashboard upserts). 30 windows, 36 corrections, final means exact (1e-14). Trade-off: lateness 400 s → 0 corrections, but first result 400 s later. Never use arrival (processing) time for science aggregates.
+**R3.2 (10 pts)** The consumer that writes telemetry from the message log to the DB crashes mid-batch. Guarantee no loss and no duplicates.
+- Answer ‹V›: at-least-once delivery + idempotent write; store consumer offset in the SAME transaction as the rows (or PK (channel,t) + INSERT OR IGNORE / ON CONFLICT). Crash at 550 → committed offset 499, rows 500 → restart → 1050 rows; rewinding to offset 300 still 1050.
+**R3.3 (8 pts)** `GET /telemetry?channel=&start=&end=` for 30 days at 1 Hz (2.6 M points) is slow and crashes the browser. Redesign.
+- Answer ‹V›: keyset pagination `(t,id) > cursor` (200 k rows: 128 ms vs OFFSET 202 ms, gap grows with depth), server-side min-max decimation to ≤ 2000 points (keeps the 40σ spike; mean-of-100 shows 0.51), rollup tables for > 1 day, token-bucket rate limit (10/s, burst 20) → 429 + Retry-After, gzip/Arrow for bulk export.
+- Lesson R3: back-end marks come from correctness under failure (late, duplicate, crash), not from endpoint lists — say "event time, watermark, idempotent, offset in txn".
+| 4 | R4.1 | front end: live strip hit map at 2000 ev/s | harder | ~5 min | 4 | ops_console.html (new) |
+| 4 | R4.2 | front end: ring buffer live rate + stale banner | harder | ~2 min | 2 | ops_console.html Ring |
+| 4 | R4.3 | front end: alarm state machine ack/RTN/shelve | harder | ~3 min | 3 | ops_console.html alarmInput/ack/shelve |
+
+## Round 4 (19 Dec 10:09 UTC) front end, harder — `code/ops_console.html`, test `code/r04_test.js`, shot `out/r04_ops_console.png`
+**R4.1 (12 pts)** MATCH-like payload sends 2000 events/s (layer, strip x, strip y) to the browser over SSE/WebSocket. Show a live hit map for 2 layers × 32×32 strips (assumed) that stays smooth, highlights hot strips, and shows strip id on hover. Explain why your design does not freeze the page.
+- Answer ‹V›: never redraw per event. Accumulate into typed arrays; render once per `requestAnimationFrame` via ImageData (32×32 → scaled, smoothing off). Log colour scale so one hot strip doesn't wash out the rest; exponential decay τ = 10 s for a "live" view vs cumulative mode. Test: 1000 hits at (3,5) → vmax 1000, pixel white; 60 fps at 2000 ev/s. For more: Web Worker parses messages, transfer ArrayBuffers; WebGL if > 10⁵ pixels.
+**R4.2 (8 pts)** Plot the count rate for the last 10 minutes forever without memory growth; warn when data stops.
+- Answer ‹V›: ring buffer of 600 one-second bins indexed by `second % 600`, zero bins as head advances, drop data older than the window (count it); stale banner when last data age > 5 s (shows link loss vs "quiet detector").
+**R4.3 (8 pts)** Operators get alarm fatigue. Specify and implement alarm states for the console.
+- Answer ‹V›: FSM normal → unack-active → ack-active → normal; return-to-normal before ack → unack-rtn (still needs ack, so transient faults are not lost); shelve for N s with auto-unshelve; display by shape+text+colour (colour-blind safe). Test sequence of 10 transitions matches expected.
+- Lesson R4: front-end marks = performance under data rate (batch to frames), bounded memory, and operator UX (stale data, alarm states), not chart libraries.
+| 6 | R6.1 | coding: ASM frame sync + CRC + resync | hard | ~4 min | 4 | pipeline_kit.frame_sync (new) |
+| 6 | R6.2 | coding: downlink priority scheduler | hard | ~2 min | 2 | stream_kit.downlink_plan (new) |
+| 6 | R6.3 | coding: dead-time simulator vs formula | hard | ~2 min | 3 | calc_kit.simulate_dead_time (new) |
+
+## Round 6 (19 Dec 10:17 UTC, stream B) coding Python/C#, hard — solver `code/r06.py`
+**R6.1 (12 pts)** Downlink is a raw byte stream of fixed 64-byte frames, each after the sync marker 0x1ACFFC1D, last 2 bytes CRC-16/CCITT. The stream has garbage bursts, bit errors and a false marker inside data. Write a function that returns all good frames and recovers sync.
+- Answer ‹V›: 2-state sync (SEARCH: `find(ASM)`; LOCK/flywheel: expect next ASM at +68). Accept only if CRC passes; on CRC fail slide 1 byte (false ASM never accepted). Test: 50 frames, 37-byte burst, bit flip in frame 3, false ASM → 49 good, frame 3 rejected, crc_bad 2, resync 1. C#: same loop over `ReadOnlySpan<byte>`, `span.Slice(i).IndexOf(asm)`, `BinaryPrimitives.ReadUInt16BigEndian`.
+**R6.2 (8 pts)** One ground pass can send 20 kB. Queue holds alarms, HK, science with priority and deadline. Write the scheduler.
+- Answer ‹V›: drop expired first; heap key (−prio, deadline, t); greedy fill, skip what doesn't fit but keep trying smaller ones. Result: alarm, hk2 (earlier deadline), hk1, sci2 = 16.2 kB; sci1 (30 kB) stays for next pass; `old` expired. O(n log n). C#: `PriorityQueue<T,(int,double,double)>` with negated prio.
+**R6.3 (8 pts)** Write a simulator that applies 2 µs dead time to event timestamps and check it against theory at 200 kcps.
+- Answer ‹V›: single pass with `dead_until`; paralyzable also extends on rejected events. Measured 142,994 vs n/(1+nτ)=142,857 (0.10 %); paralyzable 134,168 vs n·e^(−nτ)=134,064 (0.08 %). Correct back with calc_kit.dead_time → 200,000.
+- Lesson R6: coding marks = state machine + test with nasty cases (burst, false marker, bit flip) + complexity + compare to closed-form. Always say what the function returns on bad input.
+| 5 | R5.1 | AI: int8 autoencoder onboard, budget + AUC loss | harder+ | ~3 min | 3 | ai_edge_kit.mlp_budget/int8_forward (new); sklearn 1.10 positional-arg trap |
+| 5 | R5.2 | AI: EVT/POT threshold for 1 FA/30 days | harder+ | ~2 min | 2 | ai_edge_kit.pot_threshold (new) |
+| 5 | R5.3 | AI: Mahalanobis, p≈n, shrinkage | harder+ | ~2 min | 2 | ai_edge_kit.mahalanobis_shrunk (new) |
+
+## Round 5 (19 Dec 10:21 UTC) AI algorithms for space, harder — solver `code/r05.py`
+**R5.1 (12 pts)** A 12-input autoencoder (12-8-3-8-12, ReLU) detects broken correlations in HK. Can it run on the payload MCU (50 MHz, ~0.5 MAC/cycle, a few kB RAM)? Quantize to int8 and show the accuracy cost.
+- Answer ‹V›: 271 params, 240 MACs/sample → 271 B int8 weights (1084 B float32), ~24 B activations, ≈ 9.6 µs per sample at 1 Hz → trivially fits. Symmetric per-tensor int8 weights, int8 activations, int32 accumulate, rescale: AUC 0.9989 float vs 0.9989 int8, score corr 0.997. Say: post-training quantization, calibrate scales on nominal data, keep a rule-based fallback + watchdog, weights uplinkable.
+- Trap hit: scikit-learn 1.10 rejects positional `MLPRegressor((8,3,8))` (it became `loss`) → always pass `hidden_layer_sizes=`.
+**R5.2 (10 pts)** You have only 2 days of nominal anomaly scores at 1 Hz (heavy-tailed). Ops want ≤ 1 false alarm per 30 days. Set the threshold and justify.
+- Answer ‹V›: per-sample p = 1/(30·86400) = 3.9e-7, smaller than 1/n of the data (max seen 20.0) → empirical quantile impossible, Gaussian k-σ (5.24) gives 8844 FA/30 d. Peaks-Over-Threshold: fit Generalized Pareto to exceedances above the 98 % quantile (ξ = 0.16 heavy tail) → thr 29.7 (true 34.5) → 2 FA in 30 simulated days. Also add persistence (N of M) to cut FA further. (SPOT/DSPOT = streaming version, Siffer et al. KDD 2017 ‹U: citation from memory›.)
+**R5.3 (6 pts)** 40 HK channels, only 50 nominal samples to train a Mahalanobis detector. What goes wrong and what do you do?
+- Answer ‹V›: sample covariance ill-conditioned (cond 1270) → χ² threshold at 0.1 % gives 98.9 % false alarms. Ledoit-Wolf shrinkage (α = 0.33) → 3.7 %: much better but still not calibrated → also reduce dimension (PCA), collect more nominal data, set the threshold on a held-out nominal set instead of χ² theory.
+- Lesson R5: "harder AI" questions test the math behind the threshold and the deployment budget, not model names. Always give numbers: params, MACs, bytes, latency, FA/day.
+| 7 | R7.1 | HK anomaly: contextual (current vs temperature) | harder | ~3 min | 3 | tmkit.context_residual_flags (new) |
+| 7 | R7.2 | HK anomaly: SAA-aware position baseline | harder | ~5 min (1 fail) | 4 | tmkit.geo_baseline_flags (new, fallback added) |
+| 7 | R7.3 | HK anomaly: N-of-M persistence FA vs delay | harder | ~2 min | 2 | tmkit.n_of_m, n_of_m_fa_prob (new) |
+
+## Round 7 (19 Dec 10:29 UTC, stream B) HK plotting + anomaly, harder — solver `code/r07.py`, plot `out/r07_context.png`
+**R7.1 (10 pts)** Si detector leakage current doubles every ~7 °C and swings with the orbit. A +30 % current rise happens in the cold phase and stays inside the limits (0.5–6 nA). Detect it and plot.
+- Answer ‹V›: contextual anomaly. Fit log I = a + bT on 1 normal orbit (doubling T recovered 7.00 °C), robust MAD σ of the residual, flag |r| > 5σ. Limits hit 0 %, residual hit 100 %, FA 0 % outside. Plot 3 panels shared x: T, I with limit, residual with flags, anomaly window shaded.
+**R7.2 (12 pts)** Count rate has huge SAA peaks (×60) every few orbits. A real 400 cps event happens away from SAA. Build a detector that ignores SAA but catches the event.
+- Answer ‹V›: position-dependent baseline: median+MAD per 10°×20° lat/lon bin from training, z vs own bin, 3-of-5 persistence. Global z: 1830 FA samples, geo: 13 FA, event hit 98 % both. **Fail on 1st try**: 6 training orbits covered only 70 % of bins (ground track drifts ~22.5°/orbit) → event in unseen bin, 70 % hit. Fix: ≥ 1 day (here 2 d) of training + fallback to latitude-band then global baseline. Real mission: use McIlwain L / B-field model instead of lat/lon.
+**R7.3 (8 pts)** k = 3σ alarms at 1 Hz give too many false alarms. Compare single-sample vs N-of-M, theory and simulation, and the delay for a 2σ step.
+- Answer ‹V›: P_FA(N-of-M) = P[Bin(M,p) ≥ N], p = Q(3) = 1.35e-3. FA/day: 1-of-1 117 (sim 88), 2-of-3 0.47, 3-of-5 0.002, 5-of-5 ~0. Delay for 2σ step: 9 s, 24 s, 90 s, 1722 s. Trade-off FA vs latency; for small persistent shifts use CUSUM/EWMA (tmkit.cusum, ewma_flags).
+- Lesson R7: say WHY a detector fails (context, known cause like SAA, coverage of training data), not only which algorithm. Check training covers all operating states.
+| 8 | R8.1 | detector: trapezoid shaper + pole-zero vs naive | hard+ | ~3 min | 3 | pulse_kit.trapezoid (new) |
+| 8 | R8.2 | detector: pile-up detect/reject (fast trigger + flat-top) | hard+ | ~5 min (2 fixes) | 4 | pulse_kit.fast_trigger/pileup_flags/flattop_flags (new) |
+| 8 | R8.3 | detector: Am-241 doublet fit, fixed separation + ratio | hard+ | ~4 min (1 fix) | 3 | pulse_kit.fit_doublet (new; gain-degeneracy found) |
+
+## Round 8 (19 Dec 10:35 UTC) detector signals + peak fitting, hard+ — solver `code/r08.py`, plot `out/r08_doublet.png`
+**R8.1 (10 pts)** Digitised charge-preamp output (rise 10 samples, decay τ = 500 samples, white noise). Extract pulse amplitude with better resolution than "max minus baseline". Why is pole-zero correction needed?
+- Answer ‹V›: Jordanov trapezoid (rise k = 100, flat top m = 30, decay-corrected with M = τ) sampled mid flat-top. Isolated pulses: FWHM 0.70 % vs naive 2.92 % (×4 better: longer averaging of noise). Without pole-zero the top is not flat: mean 0.88 (ballistic deficit + undershoot) and worse resolution. Trade-off: longer k → less noise but more pile-up and dead time.
+**R8.2 (10 pts)** At high rate (pile-up fraction ~34 % expected for window 140 samples), two amplitudes 1.0 and 0.6 show a false sum peak at 1.6. Detect and reject pile-up.
+- Answer ‹V›: fast trapezoid (k ≥ rise time!) for triggering, slow trapezoid for energy. Flag any pulse with a neighbour within k+m+10 → sum region 67 → 19. Remaining = pairs closer than the fast-trigger pair resolution; add flat-top shape check (start vs end of flat top differ > 3 %) → 0 left, single line kept 492/566. Mistakes during drill: fast k = 4 < rise 10 → 1.2 % trigger efficiency; trigger lag 7 samples must be removed before sampling the slow filter.
+**R8.3 (10 pts)** Am-241 spectrum: main line 5.486 MeV and 5.443 MeV line (~13 %/85 %, from memory ‹U› check NNDC) overlap (σ = 9 ADC, 2.5 keV/ADC). Fit correctly and give resolution.
+- Answer ‹V›: two low-tail EMGs, separation fixed = ΔE/gain (17.1 ADC), ratio fixed, shared σ and τ → μ1 2186.2 ± 0.15 (true 2186.4), σ 9.04 (true 9.0), FWHM/E 0.97 % (true 0.97 %). Single-EMG fit: μ biased −9 ADC (−23 keV), resolution 1.38 % (overestimated 40 %). Trap: freeing gain + offset in the doublet is degenerate (gain off 9 %) → take gain from 2-source calibration (Am-241 + Pu-239).
+- Lesson R8: state physical constraints (known line energies, ratios, rise time) in the fit; unconstrained fits look fine and are wrong.
+| 9 | R9.1 | pipeline: OBT→UTC time correlation, CUC | harder+ | ~4 min | 4 | pipeline_kit.cuc_decode/encode, time_correlate (new) |
+| 9 | R9.2 | pipeline: reboot OBT reset → clock epochs | harder+ | ~1 min | 2 | pipeline_kit.obt_epochs (new) |
+| 9 | R9.3 | pipeline: idempotent ingest + SQL gap report | harder+ | ~3 min | 3 | sql_kit.GAP_SQL/gap_report (new) |
+
+## Round 9 (19 Dec 10:43 UTC, stream B) pipeline CCSDS/ingest/SQL, harder+ — solver `code/r09.py`
+**R9.1 (12 pts)** Packets carry onboard time (CUC: 4 B seconds + 2 B fraction). Ground stamps earth-receive time (ERT); 60 % of packets wait in onboard/ground queues (0–10 s). The onboard oscillator drifts. Derive UTC for each packet to ≤ 2 ms.
+- Answer ‹V›: delay is one-sided (≥ 0) → fit the LOWER ENVELOPE of ERT − light_time vs OBT (min per OBT bin, then line). Envelope: 35.00 ppm, max err < 0.01 ms; plain least squares: 31.6 ppm, max err 1.3 s. Uncorrected 35 ppm = 3 s/day. CUC 2-byte fine = 15 µs resolution. Store OBT raw + UTC + correlation version (re-derivable).
+**R9.2 (6 pts)** After an onboard reboot OBT restarts near 0. What breaks and how do you handle it?
+- Answer ‹V›: detect epoch when OBT goes back (> 1 s) or jumps more than ERT advanced; new epoch id, own correlation. Ordering/unique keys must include epoch, else sorting by OBT interleaves 300 post-reboot packets into old data and dedup keys collide.
+**R9.3 (10 pts)** Two stations deliver overlapping passes; the seq counter is 14-bit and wraps. Ingest without duplicates and report lost packets per APID in SQL.
+- Answer ‹V›: PK (apid, epoch, seq, obt) + INSERT OR IGNORE (PG: ON CONFLICT DO NOTHING) → 76 rows after 3 replayed duplicates. Gap SQL: `LAG(seq) OVER (PARTITION BY apid, epoch ORDER BY ert)`, missing = ((seq − prev + 16384) % 16384) − 1 → APID 100: after 5 next 9, 3 lost (across the wrap 16383→0); APID 200: 1 lost. Seq alone is not unique (wraps every 16384 packets), so the key needs time.
+- Lesson R9: pipeline marks = time (OBT vs UTC, drift, reset), identity (what makes a packet unique), and loss accounting in SQL. Always store raw + derived + version.
+
+## Audit note (19 Dec 11:05 UTC, audit thread) — red-team of R1–R9
+- R7.2 context ‹V› [p-icrc-match-full]: SAA/McIlwain L apply to Earth orbit only. If the question is MATCH (lunar orbit, ~200 km, ~2 h), there is no SAA. Position-dependent background there = Earth magnetotail/magnetosheath crossing (a few days around full Moon each month; ICRC abstract names "Earth's magnetotail"), SEP events, Jovian electrons (13-month synodic period). Say: "same method, but bin by lunar phase / magnetotail flag, not lat/lon".
+- R1.1: "relay passes" is a drill assumption ‹G›; MATCH data goes MATCH → RS-422 → CE-7 orbiter → Chinese ground; the CN→TH path is not public ‹U›. Do not state relay passes as MATCH fact.
+- R8.3: Am-241 lines 5.486 MeV (~84.8 %) and 5.443 MeV (~13.1 %) are the standard values ‹S› (NNDC not reachable from here); Pu-239 main 5.157 MeV ‹V› [p-lsens-full].
+- R9.2 CUC 2-byte fine = 1/65536 s = 15.3 µs ✓; R9.3 14-bit seq wrap 16384 ✓; R7.1 leakage doubling ~7 °C = common rule of thumb ‹G›.
+- Checked OK (no change): R2 bitemporal ORDER BY, R6 dead-time formulas, R8 trapezoid/pole-zero logic.
+| 10 | R10.1 | spacecraft: lunar 100 km orbit eclipse, beta, battery | hard++ | ~3 min | 2 | gnc_kit.eclipse_max_minutes (new) |
+| 10 | R10.2 | spacecraft: Earth occultation + X-band link + daily volume | hard++ | ~3 min | 3 | uses calc_kit.link_budget |
+| 10 | R10.3 | spacecraft: TRIAD attitude, panel-Sun angle, pointing error | hard++ | ~3 min | 3 | gnc_kit.triad, q_from_dcm (new) |
+
+## Round 10 (19 Dec 10:49 UTC) spacecraft basics, lunar orbit, hard++ — solver `code/r10.py` (no SAA at the Moon: no magnetosphere/radiation belts)
+**R10.1 (8 pts)** Payload in a 100 km circular polar lunar orbit (R_Moon 1737.4 km, μ 4902.8 km³/s²). Period, longest eclipse, the β above which there is no eclipse, battery energy for a 15 W payload (assumed) at 30 % DoD, 90 % efficiency.
+- Answer ‹V computed›: T = 117.8 min; eclipse 46.5 min at β = 0 (44.5 at 30°, 32.3 at 60°); none when |β| > asin(R/(R+h)) = 71.0°; battery 15·46.5/60/(0.3·0.9) = 43 Wh. Polar orbit plane ~inertial → β cycles with the Sun over the year (eclipse seasons). Lunar eclipses (Earth shadow) = hours of darkness → survival mode ‹U duration›.
+**R10.2 (10 pts)** Same orbit, direct-to-Earth X-band (8.45 GHz, 5 W, 6 dBi, 12 m ground dish, T_sys 100 K, 3 dB losses; all assumed). Fraction of each orbit with Earth in view, max data rate at apogee 405 500 km, worst-case daily volume with one 8 h station window.
+- Answer ‹V computed›: Earth hidden behind the Moon for up to 39 % of an orbit when the orbit plane is edge-on to Earth (twice per sidereal month, ~13.7 d cycle); visible 61–100 %, mean ~73 %. FSPL 223.1 dB, C/N0 53.8 dBHz → R_max ≈ 67 kbit/s at Eb/N0 needed (from kit default) → pick 32 kbit/s for ≥ 3 dB margin (64 kbit/s has only ~0.2 dB). Worst day at 64 kbit/s × 8 h × 61 % ≈ 140 MB (≈ 70 MB at 32 kbit/s). Store-and-forward + relay (Queqiao-2 type ‹U: whether CE-7 uses it for payload data›).
+**R10.3 (10 pts)** Point the detector boresight (+Z body) to local zenith and keep the solar-panel normal (+X) as close to the Sun as possible. Give the quaternion, the Sun angle on the panel, and the pointing error if the measured attitude differs by a 0.8° rotation.
+- Answer ‹V›: TRIAD with primary = zenith (must hold exactly), secondary = Sun → q = [0.9894, 0, 0, 0.1452]; boresight error 0; panel–Sun angle 10.8° (power loss 1 − cos = 1.8 %); error vs measured = 0.80° (`q_angle_between`). Primary vector choice matters: TRIAD keeps the first vector exact.
+- Lesson R10: lunar-orbit answers differ from LEO: no SAA/belts, 2 h period, ~47 min max eclipse, Earth occultation each orbit, 1.3 s light time.
+| 11 | R11.1 | arch: E/M/A MATCH ground segment + multi-station merge | hard (rot 2) | ~4 min | 4 | design_kit.merge_best (new) |
+| 11 | R11.2 | arch: sizing GCR/SEP, 5-y storage | hard (rot 2) | ~3 min | 3 | design_kit.event_budget (new) |
+| 11 | R11.3 | arch: outage + SEP backlog drain, FMEA | hard (rot 2) | ~2 min | 3 | design_kit.backlog_drain (new) |
+
+## Round 11 (19 Dec 10:57 UTC, stream B) architecture rotation 2 — solver `code/r11.py`
+Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2 method (position/state baseline) applies to LEO payloads; for MATCH use the quiet-GCR baseline vs solar-event state instead.
+**R11.1 (12 pts)** Design the NARIT-side ground segment for MATCH on the CE-7 orbiter. Data reaches Thailand via CNSA ground stations; copies of the same frame can arrive from two stations and a later CNSA re-delivery. Draw E/M/A and explain how you get one clean copy.
+- Answer ‹V sim, path assumed ‹U››: Edge = MATCH FPGA → orbiter RS-422 → CN stations; Middleware = CNSA/NSSC L0 delivery → NARIT ingest gateway (checksum manifest) → durable log → immutable L0 → L1 (decode, time-correlate, versioned calib) → PG/Timescale + object store; Application = quick-look + alarms, L2 science, archive. Mermaid in r11.py output. merge_best keyed (apid, seq, obt): CRC-ok > fewer bit errors > earliest. Sim: GS1 alone 95.5 %, GS2 alone 93.2 %, merged 99.8 % good (2055 copies → 999 unique, 1 lost at all sources).
+**R11.2 (10 pts)** Size data rate and 5-year storage. Quiet GCR vs a big solar particle event.
+- Answer ‹V calc, inputs ‹U››: G ≈ 1.87 cm² sr (32×32 mm ≈ r 1.8 cm discs, 7 cm apart, assumed); GCR ~4 /cm²/s/sr (assumed) → 7.5 ev/s; 14 hit channels × 3 B + 14 B header + HK, ×1.15 → 4.1 kbit/s = 44 MB/day; 5 y L0 81 GB, ×3 levels 242 GB (small: storage is not the problem). SEP ×1000 → 3.9 Mbit/s = 42 GB/day: exceeds any plausible allocation → onboard must switch to Flux mode (counters/histograms, MATCH has this mode ‹V›) and prioritise; dead time still fine (live 98.5 % at 2 µs).
+**R11.3 (8 pts)** CNSA delivery stops for 3 days, then a 1-day SEP at ×100 volume arrives in the backlog. How long to recover, and what are the top risks?
+- Answer ‹V calc›: backlog 4.5 GB; drain = backlog/(capacity − 44 MB/day): 100 MB/d → 80 d, 500 MB/d → 9.8 d, 2 GB/d → 2.3 d → size ingest for ≥ 10× quiet rate and process HK first, science after. FMEA top RPN: wrong calib version (224) > time correlation (126) > merge duplicates (120) > disk full (72) > delivery outage (70: high occurrence but easy to detect).
+- Lesson R11: harder arch marks = one clean copy from many sources, sizing for the worst state (SEP) not the average, recovery time after outage, and naming what you do NOT control (CNSA path) as an assumption + interface agreement (ICD, manifest, latency SLA).
+| 12 | R12.1 | database: composable rollups (n/sum/sumsq), late refresh | hard (cycle 2) | ~3 min | 3 | sql_kit ROLLUP_* (new) |
+| 12 | R12.2 | database: latest-value upsert, out-of-order writers | hard | ~1 min | 2 | sql_kit LATEST_* (new) |
+| 12 | R12.3 | database: NoSQL bucket docs vs relational events | hard | ~3 min | 3 | sql_kit.bucket_docs (new) |
+
+## Round 12 (19 Dec 11:04 UTC) database design cycle 2, hard — solver `code/r12.py`
+**R12.1 (10 pts)** A Grafana panel shows hourly temperature computed as the average of the 1-minute averages. During a 15-min link dropout only 1 in 10 samples arrived (and it was a warm period). What's wrong, and design rollups that stay exact, including late data.
+- Answer ‹V›: avg of avgs weights sparse minutes equally → 22.48 °C vs true 20.31 °C. Store n, sum, sum², min, max per minute (`ROLLUP_DDL`); hourly avg = Σs/Σn, sd from Σss; min/max of min/max → exact. Late rows: re-run the upsert refresh for the window [now − lateness, now) (continuous-aggregate idea). Also say: a time-weighted mean is a different question (gap-filled), state which one you report.
+**R12.2 (6 pts)** A `latest` table feeds dashboard tiles; two ingest workers write out of order. Make it correct.
+- Answer ‹V›: `ON CONFLICT(channel) DO UPDATE ... WHERE excluded.t > latest.t` → keeps t=102 value 27.9; naive `INSERT OR REPLACE` shows the stale t=101 value 30.0 as current (a false alarm on the tile).
+**R12.3 (10 pts)** Store MATCH-like detector events (t, layer, strip x/y, ADC; 200 k events/h here) in a document DB. Design the document, check size limits, compare with relational for a filtered histogram.
+- Answer ‹V›: bucket pattern, one doc per detector per minute, columnar arrays + `fields` list, `n` precomputed: 60 docs, ≤ 100 kB each; 16 MB doc limit → ~9000 ev/s max at 60 s buckets (SEP storm → shorter buckets or rows). Histogram of layer 2, 600–1800 s: relational 11 ms vs JSON unpack 37 ms, same result. Docs win for "give me minute X" and per-bucket counts; relational/columnar (Parquet) wins for per-event filters. Index docs on (det, t0).
+- Lesson R12: DB answers score on correctness traps (gaps, late, out-of-order) more than on engine names.
