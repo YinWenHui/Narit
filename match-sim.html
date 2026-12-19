@@ -1,0 +1,480 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>CE-7 MATCH · 3D mission simulation (demo)</title>
+<style>
+:root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:dark;--bg:#0b0e16;--panel:#151a26;--panel2:#1c2333;--text:#e9ecf5;--muted:#a9b3c7;--line:#33405a;--edge:#e0a868;--mid:#6fb7c0;--app:#a593e0;--warn:#ff7a6b;--ok:#7fd38e;--sim:#ffcf5a}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text)}
+a{color:#91d3dd}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0;font-weight:600}
+.badge{font-size:11px;font-weight:700;letter-spacing:.06em;color:#1b1400;background:var(--sim);padding:3px 8px;border-radius:999px;white-space:nowrap}
+.nav{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.nav a{font-size:13px;text-decoration:none;border:1px solid #45536e;background:#222b3d;color:var(--text);padding:6px 10px;border-radius:8px}
+.nav a:hover{background:#2e3950}
+.shell{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100vh - 53px);height:calc(100dvh - 53px)}
+.stage{position:relative;display:flex;flex-direction:column;min-height:0}
+#view{position:relative;flex:1;min-height:0;overflow:hidden}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+.watermark{position:absolute;top:10px;left:10px;font-size:11px;color:var(--sim);background:#0b0e16cc;border:1px solid #6b5a24;padding:4px 8px;border-radius:6px;pointer-events:none}
+.phaseinfo{position:absolute;left:10px;bottom:10px;right:10px;max-width:520px;background:#0f1420e6;border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45}
+.phaseinfo b{font-size:14px}
+.phaseinfo .state{display:inline-block;margin-top:4px;font-size:12px;color:var(--muted)}
+.controls{display:flex;gap:6px;align-items:center;padding:8px 10px;border-top:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+button{font:inherit;font-size:13px;background:#273146;color:var(--text);border:1px solid #45536e;padding:7px 10px;border-radius:8px;cursor:pointer}
+button:hover{background:#36435c}
+button.on{border-color:var(--sim);background:#3a3420}
+.phases{display:flex;gap:4px;flex:1;min-width:260px}
+.phases button{flex:1;padding:6px 4px;font-size:12px;line-height:1.2}
+.phases button small{display:block;color:var(--muted);font-size:10px}
+.progress{height:3px;background:#273146;position:relative}
+.progress i{position:absolute;left:0;top:0;bottom:0;background:var(--sim);width:0}
+label.speed{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:4px}
+aside{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;border:0;border-radius:0;background:transparent;padding:10px 6px;border-bottom:2px solid transparent}
+.tabs button.active{border-bottom-color:var(--sim);background:#1c2333}
+.tab{display:none;padding:12px;overflow:auto;flex:1}
+.tab.active{display:block}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:14px 0 6px;font-weight:600}
+h2:first-child{margin-top:0}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.kpi{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px}
+.kpi span{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.kpi b{font-size:15px;font-variant-numeric:tabular-nums}
+canvas.chart{width:100%;height:120px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;display:block}
+canvas.chart.sq{height:170px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}
+.alert{display:none;border:1px solid var(--warn);background:#3a1d1a;color:#ffd3cc;border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0}
+.alert.show{display:flex;gap:8px;align-items:center;justify-content:space-between}
+table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:3px 4px;border-bottom:1px solid #263047}
+th{color:var(--muted);font-weight:500}
+pre.log{font:11px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;background:#0d111b;border:1px solid var(--line);border-radius:8px;padding:8px;height:120px;overflow:hidden;margin:0;white-space:pre}
+.legend{display:flex;gap:10px;font-size:11px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px;vertical-align:-1px}
+.note{font-size:12px;color:var(--muted);line-height:1.5}
+/* layers diagram */
+.layers{display:flex;flex-direction:column;gap:0}
+.layer{border:1px solid var(--line);border-left:4px solid;border-radius:10px;padding:8px 10px;background:var(--panel2);transition:box-shadow .2s,background .2s}
+.layer.edge{border-left-color:var(--edge)}.layer.mid{border-left-color:var(--mid)}.layer.app{border-left-color:var(--app)}
+.layer.flash.edge{box-shadow:0 0 0 2px var(--edge) inset}.layer.flash.mid{box-shadow:0 0 0 2px var(--mid) inset}.layer.flash.app{box-shadow:0 0 0 2px var(--app) inset}
+.layer h3{margin:0 0 6px;font-size:14px;display:flex;justify-content:space-between;align-items:center}
+.layer h3 small{font-weight:400;color:var(--muted);font-size:11px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chip{font-size:11px;padding:3px 7px;border-radius:999px;background:#273146;border:1px solid #3d4a64}
+.pipe{height:30px;position:relative;margin-left:22px;border-left:2px dashed #4a5876}
+.pipe .dot{position:absolute;left:-6px;width:10px;height:10px;border-radius:50%;background:var(--sim);top:0;animation:flow 1.2s linear infinite}
+.pipe .lbl{position:absolute;left:12px;top:7px;font-size:11px;color:var(--muted)}
+@keyframes flow{from{top:-2px;opacity:1}to{top:24px;opacity:.2}}
+.facts ul{margin:4px 0 10px;padding-left:18px;font-size:13px;line-height:1.5}
+.facts li{margin-bottom:3px}
+.tag{font-size:10px;font-weight:700;padding:1px 6px;border-radius:4px;margin-right:4px}
+.tag.v{background:#1f3b27;color:var(--ok)}.tag.i{background:#3d3218;color:var(--sim)}.tag.s{background:#3a1d1a;color:#ffb3a8}
+@media (max-width:860px){
+ .shell{display:block;height:auto}
+ .stage{height:62vh;height:62dvh;min-height:360px}
+ aside{border-left:0;border-top:1px solid var(--line)}
+ .tab{overflow:visible}
+ .phaseinfo{font-size:12px;padding:8px}
+ .phases{order:-1;flex-basis:100%;min-width:0}
+ .phases button{font-size:11px;padding:6px 2px}
+ .phases button small{display:none}
+ .phaseinfo .state{display:none}
+ header h1{font-size:14px}
+}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<header>
+  <h1>CE‑7 MATCH · Mission &amp; payload simulation</h1>
+  <span class="badge">SIMULATION · NOT REAL CE‑7 DATA</span>
+  <nav class="nav">
+    <a href="index.html">← Concept map (Foundation hub)</a>
+  </nav>
+</header>
+
+<div class="shell">
+  <section class="stage">
+    <div id="view">
+      <div class="watermark">Illustrative 3D · not to scale · not a real trajectory</div>
+      <div class="phaseinfo" id="phaseinfo" aria-live="polite"></div>
+    </div>
+    <div class="progress"><i id="prog"></i></div>
+    <div class="controls">
+      <button id="play" aria-label="Play or pause">⏸</button>
+      <div class="phases" id="phaseBtns"></div>
+      <label class="speed">Speed <select id="speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+      <button id="follow" class="on" title="Camera follows spacecraft">🎥 Follow</button>
+    </div>
+  </section>
+
+  <aside>
+    <div class="tabs" role="tablist">
+      <button class="active" data-tab="data">Data (sim)</button>
+      <button data-tab="layers">Edge → App</button>
+      <button data-tab="facts">Facts</button>
+    </div>
+
+    <div class="tab active" id="tab-data">
+      <h2>Housekeeping <span class="badge" style="font-size:9px">SIM</span></h2>
+      <div class="kpis">
+        <div class="kpi"><span>Mode</span><b id="kMode">OFF</b></div>
+        <div class="kpi"><span>HV (V)</span><b id="kHV">0</b></div>
+        <div class="kpi"><span>Temp (°C)</span><b id="kT">20.0</b></div>
+        <div class="kpi"><span>Rate (/s)</span><b id="kR">0</b></div>
+      </div>
+      <div class="alert" id="alert"><span id="alertTxt"></span><button id="ack">Ack</button></div>
+      <div class="row">
+        <button id="spe">☀️ Trigger solar particle event</button>
+        <span class="note">Science phase only. Rate ×10 for ~20 s.</span>
+      </div>
+      <h2>Count rate, last 120 s</h2>
+      <canvas class="chart" id="rateChart"></canvas>
+      <h2>ΔE (DSSD) vs E (BGO), particle ID</h2>
+      <canvas class="chart sq" id="deChart"></canvas>
+      <div class="legend" style="margin-top:6px"><span><i style="background:#ff9f5a"></i>proton</span><span><i style="background:#6fd0ff"></i>alpha</span><span><i style="background:#c9a0ff"></i>electron</span><span>log–log · toy energy-loss model</span></div>
+      <h2>Latest events</h2>
+      <table><thead><tr><th>#</th><th>t (s)</th><th>type</th><th>DSSD x,y</th><th>ΔE MeV</th><th>E MeV</th></tr></thead><tbody id="evTable"></tbody></table>
+      <h2>Packet log (CCSDS-style, fictional APIDs)</h2>
+      <pre class="log" id="log"></pre>
+    </div>
+
+    <div class="tab" id="tab-layers">
+      <p class="note">How one simulated particle hit travels from detector to dashboard. Boxes flash when data passes through them. Component names follow the owner's notes; MATCH's real interfaces and data rate are not public.</p>
+      <div class="layers">
+        <div class="layer edge" id="lEdge"><h3>Edge · payload <small>on the orbiter</small></h3>
+          <div class="chips"><span class="chip">DSSD X/Y strips (position, ΔE)</span><span class="chip">BGO scintillator (E)</span><span class="chip">SiPM + preamp</span><span class="chip">ASIC → ADC</span><span class="chip">FPGA trigger &amp; event build</span></div></div>
+        <div class="pipe"><span class="dot"></span><span class="lbl">event frame → spacecraft bus → X-band downlink (relay 🔶)</span></div>
+        <div class="layer mid" id="lMid"><h3>Middleware · ground segment <small>packets &amp; storage</small></h3>
+          <div class="chips"><span class="chip">Ground station RX</span><span class="chip">CCSDS de-packetizer (APID, seq, CRC)</span><span class="chip">Time series DB</span><span class="chip">Calibration (ADC → MeV)</span><span class="chip">Rule engine: rate &gt; 5× baseline</span></div></div>
+        <div class="pipe"><span class="dot"></span><span class="lbl">WebSocket / REST stream</span></div>
+        <div class="layer app" id="lApp"><h3>Application · ops &amp; science <small>this page</small></h3>
+          <div class="chips"><span class="chip">HK dashboard</span><span class="chip">Count rate plot</span><span class="chip">ΔE–E particle ID</span><span class="chip">Anomaly alert + operator ack</span><span class="chip">AI classifier (future) 🔶</span></div></div>
+      </div>
+      <h2>Mapping to real tools (from notes)</h2>
+      <p class="note">Trajectory: precompute in GMAT / Orekit, replay in browser · Telemetry UI: Open MCT style · Packets: one shared schema for simulator and real ground software · 3D: Three.js (this page).</p>
+    </div>
+
+    <div class="tab facts" id="tab-facts">
+      <p class="note"><span class="tag v">CONFIRMED</span> from public NARIT pages · <span class="tag i">INFERRED</span> owner's notes or my assumption, not checked · <span class="tag s">SIMULATED</span> made up for this demo</p>
+      <h2>Confirmed</h2>
+      <ul>
+        <li><span class="tag v">✅</span>MATCH (Moon-Aiming Thai-Chinese Hodoscope) is a space-weather particle detector on the Chang'e-7 <b>orbiter</b>, ~200 km above the Moon.</li>
+        <li><span class="tag v">✅</span>Built by NARIT with Mahidol University; delivered to NSSC (CAS), Beijing on 29 Aug 2025.</li>
+        <li><span class="tag v">✅</span>Measures protons 25–100 MeV, alpha 60–400 MeV, electrons 1–120 MeV. Mass ~4.85 kg, ~145×146×265 mm.</li>
+        <li><span class="tag v">✅</span>Two-sided design: upper layers face away from the Moon, lower layers face the Moon (albedo particles).</li>
+        <li><span class="tag v">✅</span>Detector stack = DSSD (position/direction) + BGO scintillator (energy), per the ASR 2026 ground-software paper abstract.</li>
+        <li><span class="tag v">✅</span>CE-7 launches on Long March 5; the Aug 2026 launch was postponed to 2027 (no exact date announced as of 19 Dec 2026).</li>
+      </ul>
+      <h2>Inferred / not verified</h2>
+      <ul>
+        <li><span class="tag i">🔶</span>8 DSSD strips per side, 3 BGO blocks, 32-ch ASIC (owner's notes, source not reopened).</li>
+        <li><span class="tag i">🔶</span>Data path via relay satellite and X-band; packet format CCSDS-like. Real data rate and bus are not public.</li>
+        <li><span class="tag i">🔶</span>Payload OFF at launch, on during transfer, HV off during lunar orbit insertion, HV ramp at commissioning (typical practice, not MATCH's published plan).</li>
+        <li><span class="tag i">🔶</span>Phase order and timing of CE-7 (launch → transfer → LOI → commissioning → science).</li>
+      </ul>
+      <h2>Simulated in this page</h2>
+      <ul>
+        <li><span class="tag s">SIM</span>All counts, rates, energies, HV, temperature, strip numbers and packets.</li>
+        <li><span class="tag s">SIM</span>Trajectory shape, distances, radiation-belt size and the spacecraft model.</li>
+        <li><span class="tag s">SIM</span>ΔE–E bands use a toy formula (ΔE ∝ z²/E), not Geant4.</li>
+      </ul>
+      <h2>Public sources</h2>
+      <ul>
+        <li><a href="https://narit.or.th/en/technology-development/space-system-technologies/MATCH" target="_blank" rel="noopener noreferrer">NARIT · CE-7 MATCH page</a></li>
+        <li><a href="https://www.narit.or.th/en/NARITNews-20250830-MATCH" target="_blank" rel="noopener noreferrer">NARIT news · MATCH delivered (Aug 2025)</a></li>
+        <li><a href="https://www.narit.or.th/en/PressRelease-20260824-CE-7-MATCH" target="_blank" rel="noopener noreferrer">NARIT press release · CE-7 postponed to 2027</a></li>
+        <li><a href="https://doi.org/10.1016/j.asr.2025.09.089" target="_blank" rel="noopener noreferrer">Panyalert et al., Adv. Space Res. 77 (2026)</a></li>
+      </ul>
+    </div>
+  </aside>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ---------- Phases ---------- */
+const PHASES = [
+  {name:'Launch', th:'ปล่อยจรวด', mode:'OFF', hv:0, desc:'Long March 5 ascent to Earth parking orbit. Payload OFF; only temperature telemetry.'},
+  {name:'Transfer', th:'เดินทางสู่ดวงจันทร์', mode:'MONITOR', hv:0, desc:'Trans-lunar injection and cruise. Crossing the radiation belts gives a count-rate spike.'},
+  {name:'Lunar orbit insertion', th:'เข้าวงโคจร', mode:'SAFE', hv:0, desc:'Braking burn near the Moon. Payload in SAFE mode, HV off during the burn.'},
+  {name:'Commissioning', th:'ทดสอบระบบ', mode:'COMMISSION', hv:850, desc:'HV ramp-up, calibration, first ΔE–E plot appears.'},
+  {name:'Science ops', th:'ปฏิบัติการวิทยาศาสตร์', mode:'SCIENCE', hv:850, desc:'~200 km lunar orbit. Background cosmic rays; try a solar particle event.'}
+];
+const PHASE_SEC = 14; // seconds per phase at 1×
+const TOTAL = PHASES.length;
+
+/* ---------- Three.js scene ---------- */
+const view = document.getElementById('view');
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+view.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 500);
+camera.position.set(4, 5, 10);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+scene.add(new THREE.AmbientLight(0x667088, 0.6));
+const sun = new THREE.DirectionalLight(0xffffff, 2.4); sun.position.set(-30, 12, 20); scene.add(sun);
+
+// stars
+{ const g = new THREE.BufferGeometry(), n = 2500, p = new Float32Array(n*3);
+  for (let i=0;i<n;i++){ const v = new THREE.Vector3().randomDirection().multiplyScalar(150+Math.random()*100); p.set([v.x,v.y,v.z], i*3); }
+  g.setAttribute('position', new THREE.BufferAttribute(p,3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({color:0xffffff,size:0.35,sizeAttenuation:true}))); }
+
+function canvasTex(draw, w=512, h=256){ const c=document.createElement('canvas'); c.width=w; c.height=h; draw(c.getContext('2d'),w,h); const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t; }
+const earthTex = canvasTex((x,w,h)=>{ x.fillStyle='#1d4f8f'; x.fillRect(0,0,w,h);
+  x.fillStyle='#3f8a4a'; for(let i=0;i<70;i++){ x.beginPath(); x.ellipse(Math.random()*w, h*0.15+Math.random()*h*0.7, 10+Math.random()*40, 6+Math.random()*22, Math.random()*3, 0, 7); x.fill(); }
+  x.fillStyle='rgba(255,255,255,.35)'; for(let i=0;i<60;i++){ x.beginPath(); x.ellipse(Math.random()*w, Math.random()*h, 15+Math.random()*40, 3+Math.random()*6, 0, 0, 7); x.fill(); }
+  x.fillStyle='#e9f1f7'; x.fillRect(0,0,w,10); x.fillRect(0,h-10,w,10); });
+const moonTex = canvasTex((x,w,h)=>{ x.fillStyle='#8d8d8d'; x.fillRect(0,0,w,h);
+  for(let i=0;i<220;i++){ const r=2+Math.random()*14; const g=Math.random()<.5?70:175; x.fillStyle=`rgba(${g},${g},${g},.28)`; x.beginPath(); x.arc(Math.random()*w,Math.random()*h,r,0,7); x.fill(); } });
+
+const EARTH_R = 2, MOON_R = 0.6;
+const MOON_POS = new THREE.Vector3(16, 0, -4);
+const earth = new THREE.Mesh(new THREE.SphereGeometry(EARTH_R, 48, 32), new THREE.MeshStandardMaterial({map:earthTex, roughness:0.9}));
+scene.add(earth);
+const atmo = new THREE.Mesh(new THREE.SphereGeometry(EARTH_R*1.04, 48, 32), new THREE.MeshBasicMaterial({color:0x5fa8ff, transparent:true, opacity:0.12, side:THREE.BackSide}));
+scene.add(atmo);
+const moon = new THREE.Mesh(new THREE.SphereGeometry(MOON_R, 48, 32), new THREE.MeshStandardMaterial({map:moonTex, roughness:1}));
+moon.position.copy(MOON_POS); scene.add(moon);
+
+// radiation belts (illustrative)
+const BELT_R = 3.6;
+const belt = new THREE.Mesh(new THREE.TorusGeometry(BELT_R, 0.8, 24, 96), new THREE.MeshBasicMaterial({color:0xff7a4a, transparent:true, opacity:0.09, depthWrite:false}));
+belt.rotation.x = Math.PI/2; scene.add(belt);
+const belt2 = new THREE.Mesh(new THREE.TorusGeometry(BELT_R*1.6, 1.1, 24, 96), belt.material.clone()); belt2.material.opacity=0.05; belt2.rotation.x=Math.PI/2; scene.add(belt2);
+
+// spacecraft
+const craft = new THREE.Group();
+{ const gold = new THREE.MeshStandardMaterial({color:0xd4a548, metalness:0.9, roughness:0.35});
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.22,0.22,0.3), gold); craft.add(body);
+  const panelM = new THREE.MeshStandardMaterial({color:0x1b2f6b, metalness:0.4, roughness:0.4, emissive:0x0a1430});
+  for (const s of [-1,1]) { const p = new THREE.Mesh(new THREE.BoxGeometry(0.55,0.01,0.2), panelM); p.position.x = s*0.4; craft.add(p); }
+  const match = new THREE.Mesh(new THREE.BoxGeometry(0.07,0.12,0.07), new THREE.MeshStandardMaterial({color:0xeeeeee, emissive:0x332200}));
+  match.position.set(0,0.17,0); match.name='match'; craft.add(match);
+  const dish = new THREE.Mesh(new THREE.ConeGeometry(0.08,0.05,20,1,true), new THREE.MeshStandardMaterial({color:0xdddddd, side:THREE.DoubleSide}));
+  dish.position.set(0,-0.15,0); dish.rotation.x = Math.PI; craft.add(dish); }
+const rocket = new THREE.Group();
+{ const m = new THREE.MeshStandardMaterial({color:0xf2f2f2, roughness:0.6});
+  const s = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.6,16), m); rocket.add(s);
+  const n = new THREE.Mesh(new THREE.ConeGeometry(0.07,0.16,16), m); n.position.y=0.38; rocket.add(n);
+  const f = new THREE.Mesh(new THREE.ConeGeometry(0.06,0.35,12), new THREE.MeshBasicMaterial({color:0xffa040, transparent:true, opacity:0.85}));
+  f.position.y=-0.47; f.rotation.x=Math.PI; f.name='flame'; rocket.add(f); }
+craft.scale.setScalar(0.7);
+scene.add(craft, rocket);
+const marker = new THREE.Mesh(new THREE.SphereGeometry(0.06,12,8), new THREE.MeshBasicMaterial({color:0xffcf5a}));
+scene.add(marker);
+
+/* ---------- Trajectory (illustrative, not real) ---------- */
+const PARK_R = 2.6, LUNAR_ORBIT_R = 1.0;
+const lunarTilt = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.2, 0.4, 0)); // near-polar look
+function launchPos(u){ // surface → parking orbit
+  const a = -0.4 + u*Math.PI*1.3;
+  const r = EARTH_R + (PARK_R-EARTH_R)*Math.min(1, Math.sin(Math.min(u*1.8,1)*Math.PI/2));
+  return new THREE.Vector3(Math.cos(a)*r, 0.15*(1-u), Math.sin(a)*r);
+}
+const parkEnd = launchPos(1);
+const approach = MOON_POS.clone().add(new THREE.Vector3(-1.8, 0.4, 1.6));
+const transfer = new THREE.CatmullRomCurve3([
+  parkEnd, new THREE.Vector3(Math.cos(Math.PI*1.3-0.2)*4.5, 0.3, Math.sin(Math.PI*1.3-0.2)*4.5).add(new THREE.Vector3(0,0,0)),
+  new THREE.Vector3(2, 1.2, 6), new THREE.Vector3(9, 1.6, 3), approach]);
+function lunarOrbitPos(angle, r=LUNAR_ORBIT_R){ return new THREE.Vector3(Math.cos(angle)*r, 0, Math.sin(angle)*r).applyQuaternion(lunarTilt).add(MOON_POS); }
+const loiStartAngle = (()=>{ // pick angle on lunar orbit closest to approach
+  let best=0, bd=1e9; for(let a=0;a<Math.PI*2;a+=0.02){ const d=lunarOrbitPos(a,1.9).distanceTo(approach); if(d<bd){bd=d;best=a;} } return best; })();
+function loiPos(u){ const r = 1.9 - (1.9-LUNAR_ORBIT_R)*u; return lunarOrbitPos(loiStartAngle + u*Math.PI*1.5, r); }
+function posAt(t){ // t in [0, TOTAL)
+  const p = Math.min(TOTAL-1, Math.floor(t)), u = t - p;
+  if (p===0) return launchPos(u);
+  if (p===1) return transfer.getPointAt(Math.min(u,0.9999));
+  if (p===2) return loiPos(u);
+  const base = loiStartAngle + Math.PI*1.5;
+  return lunarOrbitPos(base + ((p-3)+u)*Math.PI*4);
+}
+// path line
+{ const pts=[]; for(let t=0;t<TOTAL;t+=0.004) pts.push(posAt(t));
+  const g = new THREE.BufferGeometry().setFromPoints(pts);
+  scene.add(new THREE.Line(g, new THREE.LineBasicMaterial({color:0x8aa0c8, transparent:true, opacity:0.45}))); }
+
+// particle streaks (visual only)
+const streaks = [];
+const streakMat = { p:0xff9f5a, a:0x6fd0ff, e:0xc9a0ff };
+function addStreak(type){
+  const dir = new THREE.Vector3().randomDirection();
+  const end = craft.position.clone();
+  const start = end.clone().add(dir.multiplyScalar(1.5));
+  const g = new THREE.BufferGeometry().setFromPoints([start, end]);
+  const l = new THREE.Line(g, new THREE.LineBasicMaterial({color:streakMat[type], transparent:true, opacity:0.9}));
+  scene.add(l); streaks.push({l, life:0.6});
+  if (streaks.length > 60) { const s = streaks.shift(); scene.remove(s.l); s.l.geometry.dispose(); }
+}
+
+function resize(){ const w=view.clientWidth, h=view.clientHeight; renderer.setSize(w,h,false); camera.aspect=w/h; camera.updateProjectionMatrix(); }
+new ResizeObserver(resize).observe(view); resize();
+
+/* ---------- UI wiring ---------- */
+const $ = id => document.getElementById(id);
+const phaseBtns = $('phaseBtns');
+PHASES.forEach((ph,i)=>{ const b=document.createElement('button'); b.innerHTML=`${i+1}. ${ph.name}<small>${ph.th}</small>`; b.addEventListener('click',()=>{ jumpTo(i); }); phaseBtns.append(b); });
+let missionT = 0, playing = true, speed = 1, follow = true, lastPhase = -1;
+$('play').addEventListener('click',()=>{ playing=!playing; $('play').textContent = playing?'⏸':'▶'; });
+$('speed').addEventListener('change',e=>speed=+e.target.value);
+$('follow').addEventListener('click',()=>{ follow=!follow; $('follow').classList.toggle('on',follow); });
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('active',x===b));
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active', t.id==='tab-'+b.dataset.tab));
+  if (b.dataset.tab==='data') sizeCharts();
+}));
+function jumpTo(i){ missionT = i + 0.001; if (i>=3) sim.hv = i===3 ? 0 : 850; }
+
+/* ---------- Simulated instrument ---------- */
+const sim = { hv:0, temp:20, rate:0, simT:0, evN:0, seq:{hk:0,sci:0}, spe:0, rateHist:[], baseline:5, alert:false, events:[], pts:[] };
+const RANGES = { p:[25,100,1,1], a:[60,400,2,4], e:[1,120,1,0.0005] }; // [Emin,Emax,z,A-ish]
+function rnd(a,b){ return a + Math.random()*(b-a); }
+function poisson(l){ if (l>30) return Math.max(0, Math.round(l + Math.sqrt(l)*gauss())); let L=Math.exp(-l),k=0,p=1; do{k++;p*=Math.random();}while(p>L); return k-1; }
+function gauss(){ return Math.sqrt(-2*Math.log(Math.random()||1e-9))*Math.cos(2*Math.PI*Math.random()); }
+function makeEvent(){
+  const r = Math.random(); const type = r<0.82?'p':r<0.94?'a':'e';
+  const [lo,hi,z] = RANGES[type];
+  const E = Math.exp(rnd(Math.log(lo), Math.log(hi)));          // log-uniform energy
+  let dE = type==='e' ? rnd(0.15,0.3) : 0.9*z*z*Math.pow(E/30,-0.78)*(type==='a'?3.2:1); // toy Bethe-like
+  dE *= 1 + 0.08*gauss();
+  const Eb = Math.max(0.5, (E - dE)*(1+0.04*gauss()));
+  return { n:++sim.evN, t:sim.simT, type, x:Math.floor(Math.random()*8), y:Math.floor(Math.random()*8), dE, E:Eb };
+}
+const logLines = [];
+function log(s){ logLines.push(s); if (logLines.length>9) logLines.shift(); $('log').textContent = logLines.join('\n'); }
+function hex(n,w){ return n.toString(16).toUpperCase().padStart(w,'0'); }
+function flash(id){ const el=$(id); el.classList.add('flash'); clearTimeout(el._t); el._t=setTimeout(()=>el.classList.remove('flash'),250); }
+
+let tickAcc = 0, hkAcc = 0;
+function simTick(dt, phase, u){
+  sim.simT += dt;
+  const ph = PHASES[phase];
+  // HV
+  const hvTarget = phase===3 ? Math.min(850, u*1.6*850) : ph.hv;
+  sim.hv += (hvTarget - sim.hv) * Math.min(1, dt*2);
+  // temperature drift
+  const tTarget = [22, 12, 15, 18, 17][phase];
+  sim.temp += (tTarget - sim.temp)*dt*0.2 + 0.05*gauss();
+  // rate model
+  let lambda = 0;
+  if (phase===1) { const d = craft.position.length(); const inBelt = Math.exp(-Math.pow((d-BELT_R)/0.9,2)) + 0.5*Math.exp(-Math.pow((d-BELT_R*1.6)/1.1,2)); lambda = 6 + 260*inBelt; }
+  else if (phase>=3) lambda = 5 * Math.min(1, sim.hv/850);
+  if (sim.spe>0) { lambda *= 10; sim.spe -= dt; }
+  const on = ph.mode!=='OFF' && ph.mode!=='SAFE';
+  const n = on ? poisson(lambda*dt) : 0;
+  const keepSci = phase>=3; // ΔE–E only after HV ready
+  for (let i=0;i<n;i++){ const ev = makeEvent(); sim.events.unshift(ev); if (keepSci && sim.hv>600) sim.pts.push(ev); if (Math.random()<0.25) addStreak(ev.type); }
+  sim.events.length = Math.min(sim.events.length, 8);
+  if (sim.pts.length>1500) sim.pts.splice(0, sim.pts.length-1500);
+  if (n>0){ flash('lEdge'); sim.seq.sci=(sim.seq.sci+1)%16384; if (Math.random()<0.4) log(`SCI APID 0x2A1 seq ${hex(sim.seq.sci,4)} t=${sim.simT.toFixed(1)} n=${n} ${sim.events[0].type} ΔE=${sim.events[0].dE.toFixed(2)} E=${sim.events[0].E.toFixed(1)} CRC ok`); setTimeout(()=>flash('lMid'),150); setTimeout(()=>flash('lApp'),300); }
+  sim._count = (sim._count||0) + n;
+}
+function hkTick(phase){
+  sim.rate = sim._count||0; sim._count = 0;
+  sim.rateHist.push(sim.rate); if (sim.rateHist.length>120) sim.rateHist.shift();
+  sim.seq.hk=(sim.seq.hk+1)%16384;
+  log(`HK  APID 0x2A0 seq ${hex(sim.seq.hk,4)} mode=${PHASES[phase].mode} HV=${sim.hv.toFixed(0)} T=${sim.temp.toFixed(1)} rate=${sim.rate}`);
+  // middleware rule: rate spike vs baseline
+  const recent = sim.rateHist.slice(-30, -3); const base = recent.length ? Math.max(3, recent.reduce((a,b)=>a+b,0)/recent.length) : 5;
+  if (!sim.alert && sim.rate > 5*base && sim.rate > 20){ sim.alert = true; $('alertTxt').textContent = `⚠ Rule fired: rate ${sim.rate}/s > 5× baseline (${base.toFixed(0)}/s). Possible ${phase===1?'radiation belt':'solar particle event'}.`; $('alert').classList.add('show'); }
+  $('kMode').textContent = PHASES[phase].mode; $('kHV').textContent = sim.hv.toFixed(0); $('kT').textContent = sim.temp.toFixed(1); $('kR').textContent = sim.rate;
+  renderTable(); drawRate();
+}
+$('ack').addEventListener('click',()=>{ sim.alert=false; $('alert').classList.remove('show'); log('OPS alert acknowledged by operator'); });
+$('spe').addEventListener('click',()=>{ if (Math.floor(missionT)<4){ jumpTo(4); } sim.spe = 20; log('SIM injected solar particle event (rate ×10, 20 s)'); });
+
+function renderTable(){
+  const tb = $('evTable'); tb.replaceChildren();
+  const name = {p:'proton',a:'alpha',e:'electron'};
+  for (const ev of sim.events){ const tr=document.createElement('tr');
+    for (const v of [ev.n, ev.t.toFixed(1), name[ev.type], ev.x+','+ev.y, ev.dE.toFixed(2), ev.E.toFixed(1)]){ const td=document.createElement('td'); td.textContent=v; tr.append(td); }
+    tb.append(tr); }
+}
+
+/* ---------- 2D charts ---------- */
+const rc = $('rateChart'), dc = $('deChart');
+function sizeCharts(){ for (const c of [rc,dc]){ const r=c.getBoundingClientRect(); if(!r.width) continue; c.width=r.width*devicePixelRatio; c.height=r.height*devicePixelRatio; } drawRate(); drawDE(); }
+new ResizeObserver(sizeCharts).observe(rc);
+function drawRate(){
+  const x=rc.getContext('2d'), w=rc.width, h=rc.height, d=devicePixelRatio; x.clearRect(0,0,w,h);
+  const data=sim.rateHist, max=Math.max(10, ...data)*1.15;
+  x.strokeStyle='#2b3650'; x.lineWidth=1; x.fillStyle='#8792a8'; x.font=`${10*d}px system-ui`;
+  for (let i=0;i<=3;i++){ const y=h-(h-14*d)*i/3-4*d; x.beginPath(); x.moveTo(30*d,y); x.lineTo(w,y); x.stroke(); x.fillText(Math.round(max*i/3), 2*d, y+3*d); }
+  if (data.length<2) return;
+  x.strokeStyle='#ffcf5a'; x.lineWidth=1.6*d; x.beginPath();
+  data.forEach((v,i)=>{ const px=30*d+(w-32*d)*i/119, py=h-4*d-(h-18*d)*v/max; i?x.lineTo(px,py):x.moveTo(px,py); }); x.stroke();
+  x.fillStyle='#ffcf5a99'; x.fillText('SIMULATED counts/s', w-120*d, 12*d);
+}
+function drawDE(){
+  const x=dc.getContext('2d'), w=dc.width, h=dc.height, d=devicePixelRatio; x.clearRect(0,0,w,h);
+  const L=30*d, B=h-18*d; const lx=v=>L+(w-L-6*d)*(Math.log10(v)-0)/(Math.log10(400)); const ly=v=>B-(B-6*d)*(Math.log10(v)+1)/(Math.log10(30)+1);
+  x.strokeStyle='#2b3650'; x.fillStyle='#8792a8'; x.font=`${10*d}px system-ui`;
+  for (const v of [1,10,100]){ x.beginPath(); x.moveTo(lx(v),6*d); x.lineTo(lx(v),B); x.stroke(); x.fillText(v, lx(v)-4*d, h-5*d); }
+  for (const v of [0.1,1,10]){ x.beginPath(); x.moveTo(L,ly(v)); x.lineTo(w,ly(v)); x.stroke(); x.fillText(v, 4*d, ly(v)+3*d); }
+  x.fillText('E (BGO, MeV) →', lx(20), h-5*d);
+  if (!sim.pts.length){ x.fillStyle='#a9b3c7'; x.fillText('Waiting for commissioning (HV on)…', L+10*d, 20*d); return; }
+  const col={p:'#ff9f5a',a:'#6fd0ff',e:'#c9a0ff'};
+  for (const p of sim.pts){ if(p.E<1||p.E>400||p.dE<0.1||p.dE>30) continue; x.fillStyle=col[p.type]; x.fillRect(lx(p.E)-1.2*d, ly(p.dE)-1.2*d, 2.4*d, 2.4*d); }
+}
+
+/* ---------- Main loop ---------- */
+const clock = new THREE.Clock();
+const camOffsets = [new THREE.Vector3(2.5,2,4), new THREE.Vector3(3,6,9), new THREE.Vector3(1.5,1.5,3), new THREE.Vector3(1.8,1.6,2.8), new THREE.Vector3(2,1.8,3)];
+const tmpTarget = new THREE.Vector3(), tmpCam = new THREE.Vector3();
+let lastDE = 0;
+function frame(){
+  const dt = Math.min(0.1, clock.getDelta());
+  if (playing) { missionT += dt*speed/PHASE_SEC; if (missionT >= TOTAL) missionT = 4 + (missionT-4)%1; }
+  const phase = Math.min(TOTAL-1, Math.floor(missionT)), u = missionT - phase;
+  const p = posAt(missionT), p2 = posAt(Math.min(TOTAL-0.0001, missionT+0.002));
+  craft.position.copy(p); craft.lookAt(p2); marker.position.copy(p);
+  // rocket visible only in launch phase until ~70%
+  rocket.visible = phase===0 && u<0.7; craft.visible = !rocket.visible;
+  if (rocket.visible){ rocket.position.copy(p); rocket.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), p2.clone().sub(p).normalize()); rocket.getObjectByName('flame').scale.y = 0.8+Math.random()*0.4; }
+  marker.visible = !follow;
+  earth.rotation.y += dt*0.05; moon.rotation.y += dt*0.01;
+  // camera
+  if (follow){
+    const focus = phase===1 ? p.clone().lerp(MOON_POS, 0.15) : p;
+    tmpTarget.copy(focus);
+    tmpCam.copy(focus).add(camOffsets[phase]);
+    controls.target.lerp(tmpTarget, 0.08); camera.position.lerp(tmpCam, 0.04);
+  }
+  controls.update();
+  // sim ticks @10 Hz, HK @1 Hz (sim time scales with speed)
+  if (playing){ tickAcc += dt*speed; hkAcc += dt*speed;
+    while (tickAcc >= 0.1){ simTick(0.1, phase, u); tickAcc -= 0.1; }
+    if (hkAcc >= 1){ hkAcc -= 1; hkTick(phase); } }
+  for (let i=streaks.length-1;i>=0;i--){ const s=streaks[i]; s.life-=dt; s.l.material.opacity=Math.max(0,s.life/0.6); if(s.life<=0){ scene.remove(s.l); s.l.geometry.dispose(); streaks.splice(i,1);} }
+  if (performance.now()-lastDE > 500){ drawDE(); lastDE = performance.now(); }
+  if (phase !== lastPhase){ lastPhase = phase;
+    [...phaseBtns.children].forEach((b,i)=>b.classList.toggle('on', i===phase));
+    const ph = PHASES[phase];
+    $('phaseinfo').innerHTML = '';
+    const b=document.createElement('b'); b.textContent=`Phase ${phase+1}/5 · ${ph.name} · ${ph.th}`;
+    const d=document.createElement('div'); d.textContent=ph.desc;
+    const s=document.createElement('span'); s.className='state'; s.textContent=`Payload mode: ${ph.mode} · sequence is inferred 🔶, numbers simulated`;
+    $('phaseinfo').append(b,d,s);
+  }
+  $('prog').style.width = (missionT/TOTAL*100)+'%';
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+sizeCharts();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
