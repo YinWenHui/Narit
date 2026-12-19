@@ -168,3 +168,49 @@ def latency_mc(stages, n=100000, seed=0):
     for k, f in stages.items():
         x = f(rng, n); per[k] = float(np.median(x)); tot = tot + x
     return per, {p: float(np.percentile(tot, p)) for p in (50, 95, 99)}
+
+
+# ---- R42: SPOF finder, backup RPO/RTO, multi-year storage plan ----
+def spof(edges, src, dst):
+    """Nodes whose removal breaks every src->dst path (single points of failure).
+    edges: list of (a, b) directed. Brute force BFS per node (fine for < 200 nodes)."""
+    from collections import defaultdict, deque
+    g = defaultdict(list)
+    for a, b in edges: g[a].append(b)
+    nodes = {n for e in edges for n in e} - {src, dst}
+    def reach(skip):
+        seen, q = {src}, deque([src])
+        while q:
+            u = q.popleft()
+            for v in g[u]:
+                if v != skip and v not in seen: seen.add(v); q.append(v)
+        return dst in seen
+    assert reach(None), 'no path at all'
+    return sorted(n for n in nodes if not reach(n))
+
+
+def backup_options(gb_per_day, options):
+    """options: {name: dict(interval_h, offsite(bool), restore_mb_s, full_tb or None)}.
+    Worst-case RPO = interval (+ offsite lag); RTO = data to restore / restore speed.
+    offsite_rpo_h: worst data loss if the whole site is lost (inf when no offsite copy).
+    Returns rows (name, rpo_h, rpo_site_loss_h, rto_h, survives_site_loss)."""
+    rows = []
+    for n, o in options.items():
+        rpo = o['interval_h']
+        size_mb = o['restore_tb'] * 1e6
+        rto = size_mb / o['restore_mb_s'] / 3600 + o.get('setup_h', 0)
+        rpo_site = o.get('offsite_rpo_h', rpo + o.get('offsite_lag_h', 0) if o['offsite'] else float('inf'))
+        rows.append((n, rpo, rpo_site, round(rto, 1), o['offsite']))
+    return rows
+
+
+def storage_plan(gb_day_raw, years, versions_kept=2, replicas=2, growth_per_year=0.0,
+                 l1_factor=1.5, l2_factor=0.2, ext_years=0):
+    """Cumulative archive TB per year: raw L0 kept forever, L1/L2 x versions_kept, x replicas.
+    growth_per_year: rate increase (e.g. higher cadence). Returns list of (year, TB)."""
+    out, tot, rate = [], 0.0, gb_day_raw
+    for y in range(1, years + ext_years + 1):
+        yr = rate * 365 / 1e3
+        tot += yr * (1 + versions_kept * (l1_factor + l2_factor))
+        out.append((y, round(tot * replicas, 2))); rate *= 1 + growth_per_year
+    return out
