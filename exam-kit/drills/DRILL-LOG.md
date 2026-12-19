@@ -646,3 +646,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R53.3 (8 pts)** HK arrives as JSON documents (fields change with firmware). Queries on one field are slow. Fix without losing flexibility.
 - Answer ‹V›: keep raw JSON (schema-on-read) but add a VIRTUAL generated column hv = json_extract(doc,'$.hv') + index: 54 ms scan → 0.01 ms index seek (×7500), same 279 rows. PG: jsonb + expression index or GIN. Promote stable fields to real columns; leave rare ones in JSON.
 - Lesson R53: cycle-6 DB = correctness of incremental aggregates under change, deterministic ranking queries, and hybrid JSON/relational design.
+
+## Round 54 (stream A, 19 Dec 21:22 UTC) — back end, cycle 6 (harder) — solver `code/r54.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 54 | R54.1 | zero-downtime column rename (expand/contract) | harder (cycle 6) | ~2 min | 6 | stream_kit.MIGRATION_STEPS (new) |
+| 54 | R54.2 | fair share across API tenants | harder | ~1 min | 2 | stream_kit.drr (new) |
+| 54 | R54.3 | p95 latency root cause from trace spans | harder | ~2 min | 3 | stream_kit.span_breakdown (new) |
+
+- R54.1: never rename in place while v1 runs. Expand (add hv_volts) → trigger fills it for v1 inserts → backfill in 2 500-row batches (short locks) → v2 dual-writes and reads new → contract after v1 is gone. Old reader still got hv=1206 mid-migration.
+- R54.2: one queue = head-of-line blocking (ops quicklook waits behind 300 partner jobs). Per-tenant queues + DRR with weights: ops finishes at slot 38, partner keeps 1/4 of capacity. Combine with per-tenant token bucket (R6) for admission.
+- R54.3: self time = span duration − union of child intervals (children run in parallel). db_query p50 67 ms but p95 1.86 s and 88 % of slowest-5 % time → fix the 8 % slow queries (index/plan), not render. Shares can sum > 1 because db and s3 overlap.
+| 55 | R55.1 | front end: calendar-aware ticks | harder (cycle 6) | ~3 min | 3 | fe_kit.js calendarTicks (new, closes R45 caveat) |
+| 55 | R55.2 | front end: request race, abort + debounce | harder (cycle 6) | ~3 min | 4 | fe_kit.js latestWins (new) |
+| 55 | R55.3 | front end: symlog axis | harder (cycle 6) | ~1 min | 2 | fe_kit.js symlog/symlogInv (new) |
+
+## Round 55 (19 Dec 21:29 UTC, stream B) front end cycle 6 — `code/fe_kit.js`, test `code/r55_test.js` (node)
+**R55.1 (8 pts)** Long-range plots (months–years) put ticks on odd dates. Make the axis calendar-aware in Bangkok time.
+- Answer ‹V›: for spans > ~2 months, step in months from {1, 2, 3, 6, 12, 24, 60} with ≤ 8 ticks, ticks at the 1st of the month 00:00 LOCAL (Date.UTC(y, m, 1) − zone offset), labels YYYY-MM or YYYY. 100 d → monthly 2027-04…06; 400 d → 2-monthly; 1500 d → yearly 2028…2031; every tick verified on day 1, 00:00 Bangkok.
+**R55.2 (10 pts)** Operators type a channel filter ("L" → "L3" → "L3s7"); sometimes the table shows results for an older query. Why, fix.
+- Answer ‹V›: responses arrive out of order (broad query "L" slowest) → last to ARRIVE wins = stale "rows for L". Fix: latest-wins — sequence number + AbortController aborts the previous fetch (3 requests, 2 aborted, shows "L3s7"); plus 250 ms debounce → only 1 request. Server side: cancel the DB query on client disconnect.
+**R55.3 (6 pts)** A count-rate plot on log scale hides zero-count bins (log 0 = −∞) — exactly the dropouts operators need to see.
+- Answer ‹V›: symlog y' = sign(y)·log10(1 + |y|/c) (linear near 0, log for large): 0→0, 1→0.30, 1000→3.00, −5→−0.78, exact inverse for tick labels. Or mark zero bins explicitly on a log axis.
+- Lesson R55: cycle-6 front end = calendar/time-zone correctness, async race conditions, and axis transforms that keep the important values (zeros) visible.

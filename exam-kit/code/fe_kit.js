@@ -118,6 +118,39 @@
       return v;
     }
   }
-  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE, timeTicks, TileCache };
+
+  // ---------------------------------------------------------------- drill R55 helpers
+  // Calendar-aware ticks for long spans (fixes R45 caveat): month / 3-month / 6-month / year steps in the display zone.
+  function calendarTicks(t0, t1, maxTicks = 8, tzOffsetS = 0) {
+    const months = [1, 2, 3, 6, 12, 24, 60]; const span = (t1 - t0) / (30.44 * 86400);
+    const m = months.find(k => span / k <= maxTicks) ?? 120;
+    const d0 = new Date((t0 + tzOffsetS) * 1000); let y = d0.getUTCFullYear(), mo = d0.getUTCMonth();
+    mo = Math.ceil((y * 12 + mo + (d0.getUTCDate() > 1 || d0.getUTCHours() > 0 ? 1 : 0)) / m) * m; y = Math.floor(mo / 12); mo %= 12;
+    const out = [];
+    for (;;) {
+      const t = Date.UTC(y, mo, 1) / 1000 - tzOffsetS; if (t > t1) break;
+      out.push({ t, label: m >= 12 ? String(y) : `${y}-${String(mo + 1).padStart(2, '0')}` });
+      mo += m; y += Math.floor(mo / 12); mo %= 12;
+    }
+    return { stepMonths: m, ticks: out };
+  }
+  // Latest-wins search box: debounce + abort the previous request so a slow old response never overwrites a new one.
+  function latestWins(fetchFn, debounceMs = 250) {
+    let timer = null, ctrl = null, seq = 0; const state = { shown: null, requests: 0, aborted: 0 };
+    state.input = q => new Promise(res => {
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        if (ctrl) { ctrl.abort(); state.aborted++; }
+        ctrl = new AbortController(); const my = ++seq; state.requests++;
+        try { const r = await fetchFn(q, ctrl.signal); if (my === seq) state.shown = r; res(r); }
+        catch (e) { res(null); }
+      }, debounceMs);
+    });
+    return state;
+  }
+  // Symmetric log scale for counts/rates with zeros (log axis cannot show 0): y' = sign(y) log10(1 + |y|/c).
+  const symlog = (y, c = 1) => Math.sign(y) * Math.log10(1 + Math.abs(y) / c);
+  const symlogInv = (v, c = 1) => Math.sign(v) * c * (Math.pow(10, Math.abs(v)) - 1);
+  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE, timeTicks, TileCache, calendarTicks, latestWins, symlog, symlogInv };
   if (typeof module !== 'undefined') module.exports = api; else root.feKit = api;
 })(this);
