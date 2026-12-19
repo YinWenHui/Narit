@@ -34,3 +34,5 @@
 | 28 | code/tmkit.py | ADDED rate_jump_flags, mode_limit_flags, plot_gappy, orbit_fold | r28.py asserts |
 - R29 (19 Dec 18:45 UTC): pulse_kit fit_peak_poisson (Cash + Hessian errors), fit_peak_neyman, snip_background (+smooth, bias documented), sipm_saturation/sipm_desaturate. Tested by drills/code/r29.py.
 | 30 | code/pipeline_kit.py | ADDED dag_rebuild (content hash), scan_dropbox (manifest + .done) | r30.py asserts; R30.3 needs pyarrow |
+- R31 (19 Dec 18:55 UTC): gnc_kit body_blockage, cone_inside_disk, gyro_st_kalman (Q tuning note), pitch_angle. Tested by drills/code/r31.py.
+| 32 | code/design_kit.py | ADDED onboard_tradeoff, decision_matrix (flip points), latency_mc | r32.py asserts |

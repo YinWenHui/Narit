@@ -137,3 +137,34 @@ def workers_for_wait(lam, mu, max_wait_s, c_max=256):
         pw, wq, rho = erlang_c(lam, mu, c)
         if wq <= max_wait_s: return c, pw, wq, rho
     return None
+
+
+# ---------------------------------------------------------------- drill R32 helpers (20 Dec): edge trade, decision matrix, latency MC
+def onboard_tradeoff(events_per_s, bits_per_event, reduction, e_compute_J_per_event, e_tx_J_per_bit, downlink_bps):
+    """Process onboard (send reduction*bits) vs send raw. Returns dict of power (W) and downlink use (fraction)."""
+    raw_bps = events_per_s * bits_per_event; red_bps = raw_bps * reduction
+    return dict(raw_bps=raw_bps, reduced_bps=red_bps,
+                P_raw_W=raw_bps * e_tx_J_per_bit, P_onboard_W=red_bps * e_tx_J_per_bit + events_per_s * e_compute_J_per_event,
+                link_raw=raw_bps / downlink_bps, link_onboard=red_bps / downlink_bps)
+
+def decision_matrix(options, weights):
+    """options: name -> {criterion: score 1..5}; weights: criterion -> weight. Returns ranking and, per criterion,
+    the weight multiplier (x0.25..x4) at which the winner changes (None = robust)."""
+    def rank(w):
+        tot = {o: sum(w[c] * s[c] for c in w) / sum(w.values()) for o, s in options.items()}
+        return sorted(tot.items(), key=lambda kv: -kv[1])
+    base = rank(weights); win = base[0][0]; flips = {}
+    for c in weights:
+        flips[c] = None
+        for m in (0.25, 0.5, 2, 3, 4):
+            w = dict(weights); w[c] *= m; r = rank(w)[0][0]
+            if r != win: flips[c] = (m, r); break
+    return base, flips
+
+def latency_mc(stages, n=100000, seed=0):
+    """stages: name -> callable(rng, n) returning samples (s). Returns per-stage median and total P50/P95/P99."""
+    import numpy as np
+    rng = np.random.default_rng(seed); tot = 0; per = {}
+    for k, f in stages.items():
+        x = f(rng, n); per[k] = float(np.median(x)); tot = tot + x
+    return per, {p: float(np.percentile(tot, p)) for p in (50, 95, 99)}

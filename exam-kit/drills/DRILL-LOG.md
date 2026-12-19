@@ -376,3 +376,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R30.3 (8 pts)** 30 days of L1 events at ~1 trigger/s (2.6 M rows). File layout for analysis queries like "layer 2 on day 17"?
 - Answer ‹V›: Parquet (columnar, typed int8/int16, compressed): 32 MB vs ~83 MB CSV (assumed). One file per pass = 360 small files, query 67 ms; compacted + partitioned by day (hive `day=17/`) = 30 partitions, query 4 ms (partition pruning + fewer file opens), same 21 575 rows. Rule: target ~100 MB–1 GB files, compact small pass files daily, partition by time, sort by layer/strip inside.
 - Lesson R30: pipeline marks = what is rebuilt when inputs change (provenance), how partial deliveries are rejected, and data layout for the queries scientists actually run.
+| 31 | R31.1 | spacecraft: Moon blockage vs telescope FOV | harder (cycle 3) | ~2 min | 3 | gnc_kit.body_blockage/cone_inside_disk (new) |
+| 31 | R31.2 | spacecraft: gyro + star tracker Kalman | harder (cycle 3) | ~5 min (1 mistune) | 4 | gnc_kit.gyro_st_kalman (new) |
+| 31 | R31.3 | spacecraft: pitch angle via attitude quaternion | harder (cycle 3) | ~2 min | 3 | gnc_kit.pitch_angle (new) |
+
+## Round 31 (19 Dec 18:41 UTC, stream B) spacecraft basics cycle 3 — solver `code/r31.py`
+**R31.1 (8 pts)** MATCH is up–down symmetric: L1/L2 face away from the Moon, L6/L7 face the Moon. At ~200 km, what does each end see?
+- Answer ‹V calc, geometry ‹U››: Moon half-angle asin(R/(R+h)) = 63.7°, blocks 28 % of the sky (34 % at 100 km, 2 % at 5000 km). Telescope cone ≈ atan(√2·32 mm / 70 mm) = 32.9° (spacing assumed) → bottom cone is fully on the Moon even with 30° nadir error → bottom = lunar albedo/backscatter particles; top = open sky (GCR/SEP). Up/down separation by ToF/dE ordering is needed to tell them apart.
+**R31.2 (12 pts)** Gyro with 1°/h bias + 1 Hz star tracker (10″). Estimate attitude; what happens in a 10-min star-tracker outage (Sun/Moon in its FOV)?
+- Answer ‹V›: Kalman state [angle, gyro bias], propagate with gyro at 10 Hz, update with ST. Tuned (q_angle = (σ_gyro·dt)², q_bias ≈ 0): bias 1.00″/s, steady error 5.8″ rms, after 10-min outage 10.1″; gyro only: 3603″ (1.0°) after 1 h. **Mis-tuned first try** (generic Q): bias 0.37, 613″ outage error → Q must come from sensor specs.
+**R31.3 (8 pts)** Convert MATCH track directions to pitch angles relative to the interplanetary magnetic field.
+- Answer ‹V›: v_inertial = q ⊗ v_body ⊗ q*, pitch = acos(v·B/|v||B|). Check: body +x, 90° yaw → inertial +y: pitch 0 to B = +y, 90 to B = +x. Narrow FOV samples a pitch-angle band that moves with attitude → store attitude (per second) with events; frames: body → orbiter → selenocentric/J2000 (SPICE kernels) ‹U›.
+- Lesson R31: spacecraft cycle 3 = geometry the instrument actually sees, sensor fusion tuned from specs, and frames/attitude metadata needed for science products.
+| 32 | R32.1 | architecture: onboard processing vs raw downlink (power + link), quiet vs SEP | harder (cycle 4) | ~2 min | 2 | design_kit.onboard_tradeoff (new) |
+| 32 | R32.2 | architecture: ADR weighted matrix + sensitivity (flip points) | harder | ~2 min | 2 | design_kit.decision_matrix (new) |
+| 32 | R32.3 | architecture: Moon→dashboard latency Monte Carlo P50/P95/P99 | harder | ~2 min | 2 | design_kit.latency_mc (new) |
+
+## Round 32 (19 Dec 18:47 UTC) architecture cycle 4, harder — solver `code/r32.py` (lunar orbit, ~1 trigger/s)
+**R32.1 (8 pts)** 64-byte events, 32 kbit/s link, onboard reduction to 2 % (histograms), compute 0.2 mJ/event, transmit 1 µJ/bit (all assumed). Quiet (1/s) vs SEP (×1000): process onboard or send raw?
+- Answer ‹V computed›: quiet raw 0.5 kbit/s = 1.6 % of link, 0.5 mW → send raw (full science). SEP raw 512 kbit/s = 1600 % of link → must reduce onboard (10 kbit/s, 32 %, ~210 mW). The link, not power, forces the decision → mode switch (MATCH Flux mode is this idea ‹V S10›).
+**R32.2 (8 pts)** Write an ADR choosing the time-series store (TimescaleDB / InfluxDB / Parquet+DuckDB) with a weighted matrix, and show how robust it is.
+- Answer ‹V›: scores 4.50 Parquet+DuckDB, 4.08 Timescale, 3.08 Influx (weights assumed: SQL 3, skills 3, compression 2, event scale 2, cost 1, offline 1). Sensitivity: winner flips to Timescale only if the SQL weight triples → decision is fairly robust; the realistic answer is hybrid (Timescale for live HK/alerts, Parquet+DuckDB for event archive). Record flip points in the ADR.
+**R32.3 (8 pts)** Latency from a particle hit at the Moon to the scientist's dashboard: give P50/P95, not a single number.
+- Answer ‹V MC, inputs assumed›: stages = wait for Earth visibility (20 % of events), light time 1.28 s, station→partner delivery (lognormal, median 30 min), ingest+calibrate (~25 s), refresh (≤ 5 s). Total P50 37 min, P95 134 min, P99 212 min, dominated by partner delivery → promise "P95 < 3 h", and spend effort on the delivery agreement, not on faster code.
+- Lesson R32: senior architecture answers quantify trade-offs (power vs link, robustness of a choice, latency percentiles) and name the dominant term.

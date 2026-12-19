@@ -189,3 +189,34 @@ def doppler_profile(f_Hz, v_sc_moon, r_sc_moon, earth_dir, v_moon_los=0.0):
     u = np.asarray(earth_dir, float) / np.linalg.norm(earth_dir)
     rr = -(np.asarray(v_sc_moon) @ u) + v_moon_los          # range rate km/s (positive = receding)
     return -f_Hz * rr / 299792.458, rr
+
+
+# ---------------------------------------------------------------- drill R31 helpers
+def body_blockage(alt_km, R=None):
+    """Planet disk seen from altitude: half-angle (deg) and fraction of the full sky (4 pi) it blocks."""
+    R = R_M if R is None else R; a = np.arcsin(R / (R + alt_km))
+    return np.degrees(a), (1 - np.cos(a)) / 2
+
+def cone_inside_disk(cone_half_deg, nadir_offset_deg, disk_half_deg):
+    """True if an instrument cone pointed nadir_offset_deg from nadir lies entirely inside the planet disk."""
+    return nadir_offset_deg + cone_half_deg <= disk_half_deg
+
+def gyro_st_kalman(theta_true, gyro_rate, st_meas, dt, st_every, q_angle=1e-12, q_bias=1e-14, r_st=None):
+    """1-axis attitude Kalman filter: state [angle, gyro bias]. Propagate with gyro (rate - bias) every dt,
+    update with star tracker every st_every steps (r_st = variance rad^2). Returns (est angle, est bias).
+    TUNE Q FROM SPECS: q_angle = (gyro noise rad/s * dt)^2, q_bias tiny (1e-20). Defaults mis-tuned -> bias 0.37 of
+    true, 600" drift in a 10-min star-tracker outage (drill R31.2); tuned -> bias exact, 10"."""
+    x = np.zeros(2); P = np.diag([1e-6, 1e-8]); F = np.array([[1, -dt], [0, 1]]); Q = np.diag([q_angle, q_bias])
+    H = np.array([[1.0, 0.0]]); est = np.zeros(len(gyro_rate)); bias = np.zeros(len(gyro_rate)); x[0] = st_meas[0]
+    for k in range(len(gyro_rate)):
+        x = np.array([x[0] + (gyro_rate[k] - x[1]) * dt, x[1]]); P = F @ P @ F.T + Q
+        if k % st_every == 0 and not np.isnan(st_meas[k]):
+            S = H @ P @ H.T + r_st; K = P @ H.T / S; x = x + (K * (st_meas[k] - x[0])).ravel(); P = (np.eye(2) - K @ H) @ P
+        est[k], bias[k] = x
+    return est, bias
+
+def pitch_angle(dir_body, q_body_to_inertial, b_inertial):
+    """Particle pitch angle (deg) w.r.t. magnetic field: rotate arrival direction body->inertial with q, then
+    angle to B. dir_body = direction the particle MOVES (if you have the look direction, negate it)."""
+    v = q_rotate(q_body_to_inertial, np.asarray(dir_body, float)); b = np.asarray(b_inertial, float)
+    c = np.dot(v, b) / (np.linalg.norm(v) * np.linalg.norm(b)); return float(np.degrees(np.arccos(np.clip(c, -1, 1))))
