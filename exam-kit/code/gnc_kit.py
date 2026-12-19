@@ -254,3 +254,28 @@ def panel_energy_factor(beta_deg, mode='fixed_orbit_normal_perp', n=720):
     if mode == 'two_axis': return 1.0
     zen = np.stack([np.cos(u), np.sin(u), np.zeros_like(u)], 1); c = zen @ sun
     return float(np.mean(np.clip(c, 0, None)))
+
+
+# ---------------------------------------------------------------- drill R51 helpers
+def wahba_svd(b_list, r_list, w_list):
+    """Optimal attitude from >= 2 weighted vector pairs (Wahba problem, Markley SVD method; same optimum as
+    Davenport q-method / QUEST). B = sum w r b^T = U S V^T; R = U diag(1,1,det U det V) V^T maps body -> ref.
+    Returns q with q_rotate(q, b) ~ r (same convention as triad()). Weights = 1/sigma^2."""
+    B = sum(w * np.outer(r, b) for b, r, w in zip(b_list, r_list, w_list))
+    U, S, Vt = np.linalg.svd(B); d = np.linalg.det(U) * np.linalg.det(Vt)
+    return q_from_dcm(U @ np.diag([1, 1, d]) @ Vt)
+
+def periapsis_raise_dv(r_apo, r_peri_old, r_peri_new, mu=None):
+    """Single burn at apoapsis to change periapsis (vis-viva). Returns dv (m/s)."""
+    mu = MU_M if mu is None else mu
+    v = lambda ra, rp: np.sqrt(mu * (2 / ra - 2 / (ra + rp)))
+    return abs(v(r_apo, r_peri_new) - v(r_apo, r_peri_old)) * 1000
+
+def rocket_mass(dv_ms, m0_kg, isp_s):
+    """Propellant for dv: m_p = m0 (1 - exp(-dv / (Isp g0)))."""
+    return m0_kg * (1 - np.exp(-dv_ms / (isp_s * 9.80665)))
+
+def gravity_gradient_torque(r_km, dI_kgm2, theta_deg=45.0, mu=None):
+    """Max gravity-gradient torque about one axis: T = 3 mu / (2 r^3) * |Iz - Iy| * sin(2 theta) (SI units)."""
+    mu = (MU_M if mu is None else mu) * 1e9; r = r_km * 1e3
+    return 1.5 * mu / r ** 3 * dI_kgm2 * np.sin(np.radians(2 * theta_deg))

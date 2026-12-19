@@ -600,3 +600,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R49.3 (8 pts)** Neighbouring DSSD strips pick up 4 % (and 1 % next-next) crosstalk, creating ghost hits. Measure and remove it.
 - Answer ‹V›: from single-strip events, column i of C = median(measured / measured[i]) → max error 0.0002; correct with solve(C, measured): [1, 13, 65, 1525, 664, 36, 6, 3] → [1, −2, −1, 1501, 604, −4, 0, 3]; ghosts above 6 ADC: 3 → 0. Do it before clustering/charge-sharing position.
 - Lesson R49: cycle-5 signals = use the measured noise spectrum, honest significance (look-elsewhere), and calibrate the electronics matrix before physics.
+
+## Round 50 (stream A, 19 Dec 20:54 UTC) — pipeline design, cycle 5 (harder) — solver `code/r50.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 50 | R50.1 | quality bitmask propagation + SQL | harder (cycle 5) | ~2 min (1 test fix) | 3 | pipeline_kit.QF/QF_BLOCKING/QF_SQL (new) |
+| 50 | R50.2 | 8-bit VC frame counter wrap over an outage | harder | ~2 min | 3 | pipeline_kit.unwrap_frame_count (new) |
+| 50 | R50.3 | tamper-evident archive (hash chain) | harder | ~1 min | 2 | pipeline_kit.hash_chain/verify_chain (new) |
+
+- R50.1: one INT bitmask per row, L1 = OR of L0 flags + own (CAL_EXTRAP when calibration validity ends). Separate blocking flags from info flags: filtering qf==0 throws away eclipse data (4652 vs 6139 good). Per-hour good fraction 0.91 / 0.80 for the L2 quality column.
+- R50.2: counter modulo 256 cannot tell 404 lost from 148 lost. Use receive-time difference / frame period to choose the wrap count → 407 lost (404 + 3). Exam line: any small counter needs a second clock to resolve long gaps.
+- R50.3: hash chain detects edit, delete, reorder at the first changed index; publish the head daily somewhere the archive admin can't change.
+| 51 | R51.1 | spacecraft: LLO station-keeping dv + propellant | harder (cycle 5) | ~2 min | 3 | gnc_kit.periapsis_raise_dv/rocket_mass (new) |
+| 51 | R51.2 | spacecraft: optimal Wahba vs TRIAD | harder (cycle 5) | ~5 min (1 rewrite) | 4 | gnc_kit.wahba_svd (new) |
+| 51 | R51.3 | spacecraft: GG/SRP torque + thruster dumps | harder (cycle 5) | ~2 min | 3 | gnc_kit.gravity_gradient_torque (new) |
+
+## Round 51 (19 Dec 21:01 UTC, stream B) spacecraft basics cycle 5 — solver `code/r51.py`
+**R51.1 (8 pts)** Mascons pull the periapsis of a 200 km lunar orbit down by 5–20 km/month (assumed). Station-keeping Δv and propellant per year?
+- Answer ‹V calc, inputs ‹U››: one apoapsis burn restores periapsis: vis-viva Δv = 1.03 m/s (5 km) / 4.13 m/s (20 km); monthly, ×2 for re-circularising ≈ 25–99 m/s/yr → m_p = m0(1 − e^(−Δv/Isp g0)) = 17–66 kg/yr for 2000 kg, Isp 300 s. Frozen-orbit inclinations or higher altitude reduce it; MATCH's mission life depends on the orbiter's propellant, not on MATCH.
+**R51.2 (10 pts)** Three attitude sensors: star tracker (0.01°), Sun sensor (1°), Moon-nadir sensor (1°). Combine optimally; compare with TRIAD.
+- Answer ‹V›: Wahba problem, weights 1/σ²; SVD solution (≡ Davenport q-method/QUEST optimum) B = Σ w r bᵀ = USVᵀ, R = U diag(1,1,det U det V) Vᵀ. 500 noisy trials: Wahba 0.48° vs TRIAD (star tracker primary + Sun) 0.66° median. (A real star tracker gives a full quaternion; here it is one vector.) **Rewrite during drill**: my first q-method sign/convention hack was fragile → SVD form is convention-safe.
+**R51.3 (8 pts)** No magnetic field at the Moon. How does the orbiter unload wheel momentum, and how often?
+- Answer ‹V calc, inputs ‹U››: gravity gradient T = 3μ/(2r³)|ΔI| sin 2θ = 1.38e-4 Nm (ΔI 400 kg·m², 10° offset, constant in a nadir-pointing frame → secular), SRP 1.8e-5 Nm (10 m², 0.3 m offset). 20 Nms wheels saturate in 1.7 d (GG) / 13 d (SRP) → thruster dumps: 20 N·s at 1 m arm ≈ 9 g hydrazine each (×2 without pure couples) + small Δv disturbance → MATCH must tolerate brief attitude/thruster events (flag data).
+- Lesson R51: spacecraft cycle 5 = propellant budgets from Δv, optimal multi-sensor attitude, and the Moon-specific momentum management (no magnetorquers).

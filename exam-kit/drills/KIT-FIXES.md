@@ -53,3 +53,5 @@
 - R47 (19 Dec 20:42 UTC): onboard_kit ccsds_pn, rice_encode/rice_decode, q15_iir_lowpass/q15_iir_naive. Tested by drills/code/r47.py.
 | 48 | code/tmkit.py | ADDED rls_arx1, alarm_hysteresis, phase_weighted_mean | r48.py asserts |
 - R49 (19 Dec 20:55 UTC): pulse_kit optimal_filter, line_search_lrt, crosstalk_matrix. Tested by drills/code/r49.py.
+| 50 | code/pipeline_kit.py | ADDED QF bitmask + QF_SQL, unwrap_frame_count (ERT-assisted), hash_chain/verify_chain | r50.py asserts |
+- R51 (19 Dec 21:12 UTC): gnc_kit wahba_svd, periapsis_raise_dv, rocket_mass, gravity_gradient_torque. Note: wheel_saturation_time returns SECONDS. Tested by drills/code/r51.py.

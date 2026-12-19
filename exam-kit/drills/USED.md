@@ -143,3 +143,9 @@ R48.3 phase-correlated gaps (cold side missing): naive mean 8.52 vs phase-weight
 R49.1 optimal (matched) filter with measured 1/f + white noise PSD: 7.0 % vs max 9.8 % (biased +13 %) vs window 16.4 %
 R49.2 weak line search, Poisson LRT scan: local Z 4.65 → global Z 3.29 from 2000 toys (look-elsewhere)
 R49.3 DSSD strip crosstalk matrix from single-strip events, solve → neighbour ghosts 3 → 0
+R50.1 quality bitmask: L0→L1 OR-propagation, blocking vs info flags (eclipse), SQL (qf & :block)=0 → 6139 good vs naive qf==0 4652, good fraction per hour
+R50.2 8-bit VC frame counter wraps: 40 s outage (404 frames) seen as 147 by modulo; receive-time-assisted unwrap gives 407 exactly
+R50.3 hash-chained L0 manifest (h_i = sha256(h_{i-1}||sha256(file))): first mismatch at edit 6 / delete 3 / reorder 2; publish head outside archive
+R51.1 LLO station keeping: periapsis drift 5–20 km/month → 1–4 m/s per burn, 25–99 m/s/yr, 17–66 kg/yr
+R51.2 optimal Wahba (SVD ≡ q-method/QUEST) 3 weighted sensors 0.48° vs TRIAD 0.66° median
+R51.3 gravity-gradient 1.4e-4 Nm + SRP at LLO → wheels saturate 1.7 / 13 d, thruster dump 20 N s ≈ 9 g
