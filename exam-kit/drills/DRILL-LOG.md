@@ -171,3 +171,33 @@ Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2
 **R13.3 (8 pts)** Operators' browsers drop the SSE stream (Wi-Fi, laptop sleep). On reconnect they must not miss alarms.
 - Answer ‹V›: event ids + Last-Event-ID header; server ring of last 600 events: gone 50 s → replay 50 (ids 951–1000); gone 15 min → 'resync' (409/410): client loads REST snapshot (with its last id) then subscribes. Alarms also persisted in DB (state = source of truth, stream = notification).
 - Lesson R13: back-end rotation-2 marks = throughput under burst (batching, backpressure), safe reprocessing (versioned + atomic switch), and reconnect semantics (ids, replay, resync).
+
+## Audit note 2 (19 Dec 15:50 UTC, audit thread) — red-team of R10–R13
+- R10.1/R10.2 numbers re-computed ✓ (T 117.8 min, eclipse 46.4 min, β 71.0°, 43 Wh, FSPL 223.1 dB, occultation 39 % edge-on, 1.3 s light time).
+- R11.2 likely unit slip ‹G›: "GCR ~4 /cm²/s/sr" — the commonly quoted figure is ~4 particles/cm²/s OMNIDIRECTIONAL at 1 AU near solar minimum, i.e. ~0.3 /cm²/s/sr (÷4π). With G 1.87 cm² sr → ~0.6 trigger/s, not 7.5 (×~12 lower). Data rate/storage then ~12× smaller; SEP ×1000 ≈ 600 ev/s. Conclusions (storage not the problem; SEP needs Flux Mode/batching) still hold. Say "order of 1 event/s quiet" and that ICRC's identified-event rates are e 0.03, p 0.003, α 0.001 cps ‹V› [p-icrc-match-full]. R13.1's 7,500 ev/s inherits this input: fine as a stress test, not a MATCH estimate.
+- R11.1: CNSA→NARIT delivery path ‹U› correctly marked assumed ✓.
+- R12, R13 method answers ✓ (no MATCH facts asserted).
+| 15 | R15.1 | AI: label-free drift monitor (PSI + KS) → retrain trigger | hard (cycle 2) | ~2 min | 2 | ai_edge_kit.psi/drift_monitor (new) |
+| 15 | R15.2 | AI: dE–E particle ID tree → integer FPGA rules | hard | ~4 min (2 fixes) | 4 | ai_edge_kit.tree_to_rules (new; float-threshold + executable fixes) |
+| 15 | R15.3 | AI: onboard downlink triage under budget | hard | ~1 min | 1 | ai_edge_kit.budget_triage (new) |
+
+## Round 15 (19 Dec 15:41 UTC, after pause) AI algorithms cycle 2, hard — solver `code/r15.py`
+**R15.1 (8 pts)** No labels in flight. After a thermal change the detector gain slowly drifts. How does the ground AI system notice that its model/calibration is stale and trigger retraining?
+- Answer ‹V›: monitor input/score distributions vs a reference window: PSI (> 0.25 = shift) AND two-sample KS (p < 1e-3) for 2 windows in a row. Synthetic Am-241 peak with +2 % gain ramp from event 6000: no alarm before, first alarm at event 8500 (gain +0.83 %). Action: recalibrate (bitemporal calib row, R2.2), re-baseline detector, retrain if needed, keep the old model for comparison (shadow).
+**R15.2 (10 pts)** Onboard particle ID (e / p / α) from ΔE–E on an FPGA with no floating point. α is rare (3 %, assumed). Build and export the classifier.
+- Answer ‹V›: depth-3 decision tree on integer ADC values → nested integer compares (`tree_to_rules`): acc 0.996 but α recall 0.89; `class_weight='balanced'` → α recall 0.95 (acc 0.992). Boosted model on ground: α recall 0.99 (use it to re-label downlinked events). Exported rules reproduce the tree exactly on 10 000 test events. Drill fixes: thresholds like 197.5 must become `<= 197` for integer inputs; collapse branches with identical leaves.
+**R15.3 (6 pts)** Downlink allows only 10 % of events. 0.5 % are scientifically interesting (rare). How do you choose what to send?
+- Answer ‹V›: rank by onboard priority score and keep top-k: rare kept 78 % at 10 % budget (random: 10.5 %); 52 % at 2 %. Always also send per-minute counts + histograms of ALL events (unbiased rates) and a 1 % random sample (to measure the classifier's misses, avoid selection bias).
+- Lesson R15: in space AI, say how you will know the model is wrong in flight (drift monitor, random sample, shadow mode), not only how you train it.
+| 16 | R16.1 | coding: bit-packed event format encode/decode | hard (rot 2) | ~4 min | 4 | pipeline_kit BitWriter/BitReader/pack_events/unpack_events (new) |
+| 16 | R16.2 | coding: track fit + hit combinatorics | hard (rot 2) | ~4 min (1 fail) | 4 | tmkit.fit_track/best_track (new) |
+| 16 | R16.3 | coding: TC verification state machine | hard (rot 2) | ~2 min | 3 | stream_kit.TcVerifier (new) |
+
+## Round 16 (19 Dec 15:49 UTC, stream B) coding rotation 2 — solver `code/r16.py`
+**R16.1 (10 pts)** Define a compact zero-suppressed event format for MATCH (7 layers × 16 ch, 14-bit ADC) and write encoder + decoder that survives corruption.
+- Answer ‹V›: per event sync 0xEB90 (16) + nhit (8) + time µs (32) + nhit × [layer 4 | strip 4 | adc 14] = 22 bit/hit, byte-align, XOR8. 200 events: 4,866 B vs 46,200 B fixed (×9.5). Bit flip + junk inserted → 198/198 decoded events exact, 3 rejected by checksum, resync by searching next 0xEB90. C#: `ulong` accumulator + shift/mask, `BinaryPrimitives` for header.
+**R16.2 (12 pts)** Reconstruct particle direction from 4 DSSD layers (L1, L2 top; L6, L7 bottom; 8 strips × 4 mm; z spacing assumed 0/−1/−6/−7 cm). Two layers have an extra noise hit.
+- Answer ‹V›: weighted LSQ line x(z), y(z), σ = pitch/√12 = 1.15 mm; try every one-hit-per-layer combination (product), keep min χ²/ndf (ndf = 2N−4). True hits chosen 97.6 %, zenith error +0.03° ± 1.17° (expected ~1.3° from strip size / 7 cm lever arm). **Fail on 1st try**: generated tracks leaving the 32 mm active area were clipped to edge strips → −3.2° bias, 4.8° rms. Fix: geometric acceptance (track must cross all active areas; real data: missing layer → no hit, not an edge hit).
+**R16.3 (8 pts)** Write the ground-side telecommand verification: acceptance in 5 s, execution in 30 s, retries without double execution.
+- Answer ‹V›: FSM SENT → ACCEPTED → DONE / REJECTED / FAILED; timeout → resend SAME TC id (onboard dedupes by id, so HV_ON never runs twice); rejection → no retry (operator decides); late/duplicate reports ignored; exec without accept = DONE. Test: {1 DONE, 2 DONE after 2 retries, 3 REJECTED, 4 FAILED after 3 tries}.
+- Lesson R16: coding rotation 2 = bit-level formats + corruption tests, physics-aware tests (acceptance, resolution vs pitch/√12), and protocol state machines with idempotent retries.

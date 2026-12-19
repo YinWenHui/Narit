@@ -101,10 +101,14 @@ LIMITS = {"temp_C": (-20, 50), "bus_V": (27.0, 29.0)}
 def ingest(stream: bytes, db: sqlite3.Connection, calib=(0.0025, 0.02)):
     db.executescript(SCHEMA)
     db.execute("INSERT OR REPLACE INTO calib VALUES (1, ?, ?, 0, 'alpha Am-241/Pu-239 linear')", calib)
-    last = {}; stats = dict(packets=0, crc_bad=0, gaps=0)
+    last = {}; seen = set(); stats = dict(packets=0, crc_bad=0, gaps=0, duplicates=0)
     for pkt in split_stream(stream):
         h = parse_header(pkt); body = pkt[6:6 + h["data_len"]]; data, crc = body[:-2], struct.unpack(">H", body[-2:])[0]
         ok = crc16_ccitt(data) == crc; stats["packets"] += 1; stats["crc_bad"] += (not ok)
+        key = (h["apid"], h["seq_count"], bytes(body))
+        if ok and key in seen:                                 # replay / second-station copy: skip (Codex review PR 5)
+            stats["duplicates"] = stats.get("duplicates", 0) + 1; continue
+        if ok: seen.add(key)
         exp = (last.get(h["apid"], h["seq_count"] - 1) + 1) & 0x3FFF; gap = (h["seq_count"] - exp) & 0x3FFF
         stats["gaps"] += gap; last[h["apid"]] = h["seq_count"]
         t = struct.unpack(">I", data[:4])[0] if len(data) >= 4 else None
@@ -313,3 +317,79 @@ def frames_to_packets(frames, keep_idle=False):
             if parse_header(p)['apid'] == IDLE_APID and not keep_idle: st['idle'] += 1; continue
             out.append(p)
     return out, st
+
+
+# ---------------------------------------------------------------- bank batch 5 (2026-12-19): bit fields, TC, routing
+def unpack_bits(data: bytes, widths):
+    """MSB-first bit-field unpacking (packed HK words, e.g. three 12-bit ADC values in 36 bits)."""
+    v = int.from_bytes(data, 'big'); total = len(data) * 8; out = []; pos = total
+    for w in widths: pos -= w; out.append((v >> pos) & ((1 << w) - 1))
+    return out
+
+def pack_bits(values, widths):
+    """Inverse of unpack_bits; pads to whole bytes at the end (LSB side)."""
+    v = 0; n = 0
+    for x, w in zip(values, widths): v = (v << w) | (x & ((1 << w) - 1)); n += w
+    pad = (-n) % 8; return (v << pad).to_bytes((n + pad) // 8, 'big')
+
+def tc_status(tc_seqs, reports):
+    """Match telecommands (by seq count) with verification reports [(seq, 'ACC'|'REJ'|'DONE'|'FAIL')]
+    (PUS service 1 style: acceptance then completion). Result per TC: DONE, FAILED, REJECTED, ACCEPTED_PENDING, NO_ACK."""
+    rank = {'ACC': 1, 'DONE': 3, 'REJ': 4, 'FAIL': 4}; name = {'ACC': 'ACCEPTED_PENDING', 'DONE': 'DONE', 'REJ': 'REJECTED', 'FAIL': 'FAILED'}
+    best = {}
+    for s, r in reports:
+        if s not in best or rank[r] > rank[best[s]]: best[s] = r
+    return {s: name[best[s]] if s in best else 'NO_ACK' for s in tc_seqs}
+
+def route_by_service(items, routes):
+    """Dispatch (service, subtype, ...) tuples to handlers by (service, subtype); unknown -> 'quarantine' (keep, alert, never drop)."""
+    out = {v: [] for v in routes.values()}; out['quarantine'] = []
+    for it in items: out[routes.get((it[0], it[1]), 'quarantine')].append(it)
+    return out
+
+
+# ---------------------------------------------------------------- bit-packed events (drill R16.1)
+class BitWriter:
+    def __init__(self): self.acc = 0; self.n = 0
+    def write(self, v, bits):
+        assert 0 <= v < (1 << bits), (v, bits); self.acc = (self.acc << bits) | v; self.n += bits
+    def bytes(self):
+        pad = (-self.n) % 8; return (self.acc << pad).to_bytes((self.n + pad) // 8, "big")
+
+class BitReader:
+    """MSB-first bit reader over bytes. read(bits) -> int; raises EOFError past the end."""
+    def __init__(self, b: bytes): self.v = int.from_bytes(b, "big"); self.N = len(b) * 8; self.p = 0
+    def read(self, bits):
+        if self.p + bits > self.N: raise EOFError
+        self.p += bits; return (self.v >> (self.N - self.p)) & ((1 << bits) - 1)
+    def align(self): self.p += (-self.p) % 8
+    def left(self): return self.N - self.p
+
+EV_SYNC = 0xEB90
+def pack_events(events):
+    """events: list of (t_us:int32, [(layer 0-15, strip 0-15, adc 0-16383), ...]).
+    Format per event: sync16, nhit8, time32, nhit x (layer4 strip4 adc14) = 22 bits/hit, byte-aligned, + XOR8."""
+    out = b""
+    for t, hits in events:
+        w = BitWriter(); w.write(EV_SYNC, 16); w.write(len(hits), 8); w.write(t, 32)
+        for l, s, a in hits: w.write(l, 4); w.write(s, 4); w.write(a, 14)
+        b = w.bytes(); x = 0
+        for c in b: x ^= c
+        out += b + bytes([x])
+    return out
+
+def unpack_events(blob: bytes):
+    """Decode pack_events output; on bad checksum or bad sync, resync at the next 0xEB90. Returns (events, stats)."""
+    ev, st, i = [], dict(ok=0, bad=0, skipped=0), 0
+    while i + 8 <= len(blob):
+        if int.from_bytes(blob[i:i + 2], "big") != EV_SYNC:
+            j = blob.find(b"\xEB\x90", i + 1); j = len(blob) if j < 0 else j
+            st['skipped'] += j - i; i = j; continue
+        nh = blob[i + 2]; L = (16 + 8 + 32 + 22 * nh + 7) // 8
+        body = blob[i:i + L]; x = 0
+        for c in body: x ^= c
+        if i + L >= len(blob) or x != blob[i + L]:
+            st['bad'] += 1; i += 1; continue
+        r = BitReader(body); r.read(16); r.read(8); t = r.read(32)
+        ev.append((t, [(r.read(4), r.read(4), r.read(14)) for _ in range(nh)])); st['ok'] += 1; i += L + 1
+    return ev, st

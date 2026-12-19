@@ -177,3 +177,76 @@ def publish_version(con, table, version):
         con.execute(f"DROP VIEW IF EXISTS {table}_current")
         con.execute(f"CREATE VIEW {table}_current AS SELECT d.* FROM {table} d JOIN served s "
                     f"ON s.tbl = '{table}' AND d.version = s.version")
+
+
+# ---------------------------------------------------------------- bank batch 5 (2026-12-19)
+class ReorderBuffer:
+    """Emit packets in sequence order. Out-of-order arrivals wait; if the oldest buffered item has waited > timeout_s,
+    the missing seqs are declared ('GAP', first, last) and emission continues. A packet arriving after its gap was
+    declared is emitted as ('LATE', seq) so the archive can still store it (live view ignores it)."""
+    def __init__(self, timeout_s=2.0): self.T = timeout_s; self.next = None; self.buf = {}
+    def _drain(self):
+        out = []
+        while self.next in self.buf: self.buf.pop(self.next); out.append(self.next); self.next += 1
+        return out
+    def _timeout(self, now):
+        out = []
+        while self.buf and now - min(self.buf.values()) > self.T:
+            first = min(self.buf); out.append(('GAP', self.next, first - 1)); self.next = first; out += self._drain()
+        return out
+    def push(self, now, seq):
+        if self.next is None: self.next = seq
+        out = self._timeout(now)
+        if seq < self.next: return out + [('LATE', seq)]
+        self.buf.setdefault(seq, now); return out + self._drain()
+    def flush(self, now): return self._timeout(now + 1e18)
+
+class DedupeCache:
+    """Bounded-memory duplicate filter (LRU of recent keys). Catches replays within the last max_keys items;
+    older replays slip through -> keep a UNIQUE key in the database as the backstop."""
+    def __init__(self, max_keys=100000):
+        from collections import OrderedDict
+        self.d = OrderedDict(); self.n = max_keys
+    def __len__(self): return len(self.d)
+    def first_seen(self, key):
+        if key in self.d: self.d.move_to_end(key); return False
+        self.d[key] = None
+        if len(self.d) > self.n: self.d.popitem(last=False)
+        return True
+
+def backoff_schedule(base=0.5, cap=30.0, n=10, seed=None):
+    """Reconnect delays with exponential backoff + full jitter: d_i = U(0, min(cap, base * 2^i))."""
+    import random
+    r = random.Random(seed); return [r.uniform(0, min(cap, base * 2 ** i)) for i in range(n)]
+
+class EwmaRate:
+    """Event-rate estimate from irregular timestamps: r <- r*exp(-dt/tau) + 1/tau at each event (time-decayed counter).
+    Unbiased for a steady Poisson rate; responds to a step with time constant tau."""
+    def __init__(self, tau_s=5.0): self.tau = tau_s; self.r = 0.0; self.t = None
+    def update(self, t):
+        if self.t is not None: self.r *= math.exp(-(t - self.t) / self.tau)
+        self.r += 1 / self.tau; self.t = t; return self.r
+
+
+# ---------------------------------------------------------------- telecommand verification (drill R16.3)
+class TcVerifier:
+    """PUS-style TC verification: each TC (unique id) expects ACCEPT within t_acc and EXEC within t_exe.
+    Missing report -> retry the SAME id (receiver must dedupe by id, so a retry never executes twice),
+    up to max_retry, then FAILED. States: SENT, ACCEPTED, DONE, REJECTED, FAILED."""
+    def __init__(self, send_fn, t_acc=5.0, t_exe=30.0, max_retry=2):
+        self.send, self.ta, self.te, self.mr = send_fn, t_acc, t_exe, max_retry; self.tc = {}
+    def submit(self, tc_id, cmd, now):
+        self.tc[tc_id] = dict(cmd=cmd, state='SENT', t=now, tries=1); self.send(tc_id, cmd)
+    def report(self, tc_id, kind, now, ok=True):
+        c = self.tc.get(tc_id)
+        if c is None or c['state'] in ('DONE', 'REJECTED', 'FAILED'): return   # late/duplicate report: ignore
+        if not ok: c['state'] = 'REJECTED'; return
+        if kind == 'accept' and c['state'] == 'SENT': c['state'] = 'ACCEPTED'; c['t'] = now
+        elif kind == 'exec': c['state'] = 'DONE'                                 # exec implies accepted
+    def tick(self, now):
+        for i, c in self.tc.items():
+            lim = self.ta if c['state'] == 'SENT' else self.te if c['state'] == 'ACCEPTED' else None
+            if lim is None or now - c['t'] < lim: continue
+            if c['tries'] > self.mr: c['state'] = 'FAILED'; continue
+            c['tries'] += 1; c['t'] = now; c['state'] = 'SENT'; self.send(i, c['cmd'])
+    def states(self): return {i: (c['state'], c['tries']) for i, c in self.tc.items()}

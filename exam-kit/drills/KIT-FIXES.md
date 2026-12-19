@@ -18,3 +18,5 @@
 | 12 | code/sql_kit.py | ADDED ROLLUP_DDL/REFRESH/HOURLY, LATEST_DDL/UPSERT, bucket_docs | r12.py asserts |
 | PR5 review | code/pipeline_kit.py | ingest(): skip replayed CRC-good packets (apid,seq,body) before gap count/insert; stats.duplicates | same packet twice → 1 event, gaps 0; check_env ALL GOOD |
 - R13 (19 Dec 11:20 UTC): stream_kit MicroBatcher, ResumableEventLog, publish_version. Tested by drills/code/r13.py.
+| 15 | code/ai_edge_kit.py | ADDED psi, drift_monitor, tree_to_rules (integer thresholds, collapse same-class branches, executable), budget_triage | r15.py asserts incl. rules == tree on 10k events |
+- R16 (19 Dec 16:00 UTC): pipeline_kit BitWriter/BitReader/pack_events/unpack_events, tmkit fit_track/best_track, stream_kit TcVerifier. Tested by drills/code/r16.py.
