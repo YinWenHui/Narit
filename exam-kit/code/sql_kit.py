@@ -142,3 +142,24 @@ UNION ALL
 SELECT (t/60)*60, AVG(value), MIN(value), MAX(value), COUNT(*) FROM hk
  WHERE channel = :ch AND t >= MAX(:t0, :cut) AND t < :t1 GROUP BY (t/60)*60
 ORDER BY 1;"""
+
+
+# ---------------------------------------------------------------- drill R33 SQL
+ASOF_SQL = """
+-- as-of join: each event gets the latest attitude sample at or before its time (needs INDEX att(t))
+SELECT e.id, e.t, a.t AS t_att, a.q0, a.q1, a.q2, a.q3, e.t - a.t AS age
+FROM ev e JOIN att a ON a.rowid = (SELECT rowid FROM att WHERE t <= e.t ORDER BY t DESC LIMIT 1)
+WHERE e.t BETWEEN :t0 AND :t1;"""
+# PostgreSQL: ... CROSS JOIN LATERAL (SELECT * FROM att WHERE t <= e.t ORDER BY t DESC LIMIT 1) a
+# DuckDB: ASOF JOIN att a ON e.t >= a.t
+
+ROLLING_Z_SQL = """
+-- rolling mean/std over the previous :w rows (excluding current) per channel, z-score in SQL (SQLite >= 3.25)
+WITH s AS (
+  SELECT channel, t, value,
+    AVG(value)        OVER w AS m,
+    AVG(value*value)  OVER w AS m2,
+    COUNT(*)          OVER w AS n
+  FROM hk WINDOW w AS (PARTITION BY channel ORDER BY t ROWS BETWEEN 60 PRECEDING AND 1 PRECEDING))
+SELECT channel, t, value, (value - m) / SQRT(MAX(m2 - m*m, 1e-12)) AS z
+FROM s WHERE n = 60 AND ABS((value - m) / SQRT(MAX(m2 - m*m, 1e-12))) > :k ORDER BY channel, t;"""

@@ -400,3 +400,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R32.3 (8 pts)** Latency from a particle hit at the Moon to the scientist's dashboard: give P50/P95, not a single number.
 - Answer ‹V MC, inputs assumed›: stages = wait for Earth visibility (20 % of events), light time 1.28 s, station→partner delivery (lognormal, median 30 min), ingest+calibrate (~25 s), refresh (≤ 5 s). Total P50 37 min, P95 134 min, P99 212 min, dominated by partner delivery → promise "P95 < 3 h", and spend effort on the delivery agreement, not on faster code.
 - Lesson R32: senior architecture answers quantify trade-offs (power vs link, robustness of a choice, latency percentiles) and name the dominant term.
+| 33 | R33.1 | DB: WAL vs rollback journal concurrency | harder (cycle 4) | ~3 min | 3 | measured only |
+| 33 | R33.2 | DB: as-of join events→attitude | harder (cycle 4) | ~3 min | 4 | sql_kit.ASOF_SQL (new) |
+| 33 | R33.3 | DB: rolling z-score in SQL | harder (cycle 4) | ~2 min | 3 | sql_kit.ROLLING_Z_SQL (new) |
+
+## Round 33 (19 Dec 18:55 UTC, stream B) database cycle 4 — solver `code/r33.py`
+**R33.1 (8 pts)** The ingest process writes while 3 dashboard users query the same SQLite file. Users see stalls. Fix.
+- Answer ‹V›: 2-s test, writer txn 2000 rows + 20 ms: rollback journal 435 reader queries, p95 30.9 ms; WAL 576 queries (+32 %), p95 15.6 ms; no "database is locked" in either at this load (writer holds RESERVED, readers block only during commit). WAL: readers read the last committed snapshot while the writer appends; still 1 writer at a time → single ingest process + `busy_timeout`. PG: MVCC; for many writers move to PG.
+**R33.2 (10 pts)** Each science event (~1 ev/s) needs the attitude valid at its time (attitude at 1 Hz, 2 % gaps). Write the join.
+- Answer ‹V›: as-of join = latest att.t ≤ e.t (correlated subquery ORDER BY t DESC LIMIT 1; PG `CROSS JOIN LATERAL`; DuckDB `ASOF JOIN`). Without index: 606 events in 1479 ms (scan per event); with INDEX att(t): 86 000 events in 135 ms (×1500 per event). Attitude age p99 1.48 s, max 2.85 s → store age and flag > 2 s (or interpolate quaternions with slerp between neighbours).
+**R33.3 (8 pts)** Compute a rolling 60-sample z-score alarm in the database, not in Python.
+- Answer ‹V›: `AVG(v)`, `AVG(v*v)`, `COUNT(*)` OVER (PARTITION BY channel ORDER BY t ROWS BETWEEN 60 PRECEDING AND 1 PRECEDING) → z = (v − m)/√(m2 − m²); exclude current row, require n = 60. Flags t = 1200 (z 19.0) and 3300 (−20.3), identical to pandas shift(1).rolling(60). 4 ms for 5000 rows. Caveat: m2 − m² loses precision for large offsets → subtract a channel baseline first.
+- Lesson R33: DB cycle 4 = concurrency mode, time-alignment joins with the right index, and analytics pushed into SQL window functions (with numerical caveats).
+| 34 | R34.1 | back end: lost update between operators, version/ETag + If-Match → 412 | harder (cycle 4) | ~2 min | 2 | stream_kit.AlertStore (new) |
+| 34 | R34.2 | back end: transactional outbox, crash before commit / after publish | harder | ~2 min | 3 | stream_kit.Outbox (new) |
+| 34 | R34.3 | back end: role + embargo access (team / partner / public) | harder | ~2 min | 2 | stream_kit.EMBARGO_SQL (new) |
+
+## Round 34 (19 Dec 19:01 UTC) back end cycle 4, harder — solver `code/r34.py`
+**R34.1 (8 pts)** Two operators open the same alert. A acknowledges ("known heater cycle"), B, on a stale screen, shelves it for 1 h. What goes wrong and how does the API stop it?
+- Answer ‹V›: last-write-wins silently replaces A's ack with B's shelve (lost update). Optimistic concurrency: `ver` column returned as ETag; `UPDATE ... WHERE id=? AND ver=?` (If-Match) → A 200, B 412 Precondition Failed → B re-reads, merges note → 200, ver 3. No locks held across user think time.
+**R34.2 (8 pts)** On an alert, the service must store it AND notify on-call via the message bus. A crash can happen between the two. Design it.
+- Answer ‹V›: transactional outbox: alert row + outbox row in ONE transaction; a relay publishes unsent rows and marks them sent. Crash before commit → both rolled back (no orphan notification); crash after publish before mark → re-sent once → consumer dedupes by msg_id. Test: 5 alerts stored, 6 publishes, 5 delivered after dedupe. Avoids the dual-write problem (DB ok, bus failed or vice versa).
+**R34.3 (6 pts)** NARIT team sees everything; the partner sees products flagged for sharing; the public sees L2+ products 12 months after the data end (assumed policy). Implement and test.
+- Answer ‹V›: one policy query/view (`EMBARGO_SQL`; PostgreSQL row-level security in production): team [1–5], partner [2, 3], public [2, 4] on 2026-12-20. Enforce in DB or one API layer, role from the auth token (never a client parameter), log access. Real data policy for MATCH unknown ‹U›.
+- Lesson R34: multi-user back ends fail on concurrency (lost updates), dual writes, and authorization. Name the pattern + show the failing case.

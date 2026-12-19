@@ -303,3 +303,43 @@ class CircuitBreaker:
 def backoff_delays(n, base=0.5, cap=60.0, seed=0):
     """Exponential backoff with full jitter: delay_k = U(0, min(cap, base*2^k))."""
     import random; r = random.Random(seed); return [r.uniform(0, min(cap, base * 2 ** k)) for k in range(n)]
+
+# ---- added drill round 34 (20 Dec): optimistic concurrency, transactional outbox, embargo/role access ----
+class AlertStore:
+    """Alerts with a version column (ETag). update(id, expected_version, **fields) succeeds only if nobody changed it since
+    the client read it (HTTP If-Match -> 412 Precondition Failed otherwise). Prevents lost updates between operators."""
+    def __init__(self, con):
+        self.con = con; con.execute('CREATE TABLE IF NOT EXISTS alert(id INTEGER PRIMARY KEY, state TEXT, note TEXT, ver INT DEFAULT 1)')
+    def get(self, i): return self.con.execute('SELECT id, state, note, ver FROM alert WHERE id=?', (i,)).fetchone()
+    def update(self, i, expected_ver, **f):
+        sets = ', '.join(f'{k}=?' for k in f)
+        with self.con:
+            cur = self.con.execute(f'UPDATE alert SET {sets}, ver=ver+1 WHERE id=? AND ver=?', (*f.values(), i, expected_ver))
+        return 200 if cur.rowcount == 1 else 412
+
+class Outbox:
+    """Transactional outbox: write the alert row AND an outbox message in ONE transaction; a relay publishes outbox rows
+    later and marks them sent. Crash between publish and mark -> re-publish (at-least-once) -> consumer dedupes by msg id."""
+    def __init__(self, con):
+        self.con = con
+        con.executescript("""CREATE TABLE IF NOT EXISTS alert2(id INTEGER PRIMARY KEY, ch TEXT, v REAL);
+          CREATE TABLE IF NOT EXISTS outbox(msg_id INTEGER PRIMARY KEY, payload TEXT, sent INT DEFAULT 0);""")
+    def raise_alert(self, ch, v, crash_before_commit=False):
+        import json
+        with self.con:
+            cur = self.con.execute('INSERT INTO alert2(ch, v) VALUES(?,?)', (ch, v))
+            self.con.execute('INSERT INTO outbox(payload) VALUES(?)', (json.dumps({'alert_id': cur.lastrowid, 'ch': ch, 'v': v}),))
+            if crash_before_commit: raise RuntimeError('crash')
+    def relay(self, publish, crash_after_publish_at=None):
+        rows = self.con.execute('SELECT msg_id, payload FROM outbox WHERE sent=0 ORDER BY msg_id').fetchall()
+        for k, (mid, p) in enumerate(rows):
+            publish(mid, p)
+            if crash_after_publish_at is not None and k == crash_after_publish_at: raise RuntimeError('relay crash')
+            with self.con: self.con.execute('UPDATE outbox SET sent=1 WHERE msg_id=?', (mid,))
+
+EMBARGO_SQL = """
+-- role-based, time-embargoed view of L2 products (row-level security idea; in PostgreSQL use RLS policies)
+SELECT p.* FROM product p
+WHERE :role = 'narit_team'
+   OR (:role = 'partner' AND p.partner_share = 1)
+   OR (:role = 'public' AND p.level >= 2 AND julianday(:now) - julianday(p.t_end) >= :embargo_days)"""
