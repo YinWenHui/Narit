@@ -728,3 +728,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R60.3 (10 pts)** Partner files sometimes contain bad rows. Load only valid rows and keep a record of every rejected row with ALL its problems.
 - Answer ‹V›: staging table → one SQL builds a reason string per row: unknown_apid, time_out_of_range, null_or_nan (value <> value catches NaN), physically_impossible (per-APID lo/hi table), duplicate (exists in hk) → 1 accepted, 6 rejected (one with 2 reasons), 7/7 accounted. Contract table drives rules (no code change for new APIDs).
 - Lesson R60: cycle-6 pipeline = demux correctness, measured reprocessing plans, and explicit data contracts with full accounting.
+
+## Round 61 (stream A, 19 Dec 22:11 UTC) — spacecraft basics, cycle 6 (harder) — solver `code/r61.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 61 | R61.1 | attitude knowledge budget vs track resolution | harder (cycle 6) | ~2 min | 3 | gnc_kit.pointing_budget (new) |
+| 61 | R61.2 | radiator sizing in lunar IR | harder | ~2 min | 4 | gnc_kit.radiator_area/radiator_temp/view_factor_sphere (new) |
+| 61 | R61.3 | orbit-determination error growth | harder | ~2 min (1 expectation fix) | 2 | gnc_kit.along_track_drift (new) |
+
+- R61.1: add biases linearly, RSS the random terms, report 3σ = bias + 3·RSS (0.15°). Thermal misalignment ST→payload dominates. Attitude error ≪ MATCH track resolution (~2° ‹U›) → attitude not the limiting error for pitch angles (R31.3).
+- R61.2: εσA(T⁴ − F·T_moon⁴) = Q + αA(albedo). At 200 km F = 0.80; day-side Moon 390 K → a nadir radiator cannot reject heat at −20 °C (net negative). Zenith-facing: 203 cm² for 4 W. ‹U› ε 0.85, α 0.2.
+- R61.3: along-track error grows linearly, ds ≈ 1.5·n·Δa·t: 5 m → 1.6 km in 3 days (= 1 s timing). I first expected 5–50 km (wrong); the real LLO limit is gravity-field mismodelling ‹U›. For particle data, 1.6 km is negligible.
+
+## R62 (stream B) architecture cycle 7, hard
+- R62.1 DR critical path: full service 21 h (keys from escrow -> DB snapshot -> ingest -> backlog replay -> L1/L2 reprocess -> archive); alarms back at 7 h, science at 19 h. OK.
+- R62.2 burn-rate alerting, 99.9 % freshness SLO on 1-min checks: budget 43 bad min/30 d. First run paged on a single random bad minute (1 h x14.4 = 0.86 bad min). Fix: min_bad=3 in long window. Now 1 h and 6 h alerts fire 2 min into the 90-min outage; naive alerting = 143 pages. Slow 0.4 % drift (burn 4x) is below both thresholds: needs a 3-day/1x ticket window.
+- R62.3 time budget: 54.9 ms total (dominant OBT->UTC correlation 50 ms), x18 margin vs 1 s, x1.8 vs 100 ms. Leap-second bug alone = 1 s: use TAI internally.

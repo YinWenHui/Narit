@@ -64,3 +64,5 @@
 - R57 (19 Dec 22:05 UTC): onboard_kit gf_mul, rs_generator, rs_encode, rs_syndromes, calib_lookup_vec. Known limits found by tests: pack_events nhit ≤ 255; Rice needs escape code for huge residuals. Tested by drills/code/r57.py (needs hypothesis).
 | 59 | code/pulse_kit.py | ADDED eta_calibrate, resolution_budget (fix_F option), dead_layer_fit | r59.py asserts |
 - R60 (19 Dec 22:12 UTC): pipeline_kit vc_demux, STAGING_VALIDATE_SQL. Tested by drills/code/r60.py.
+| 61 | code/gnc_kit.py | ADDED pointing_budget, radiator_temp/area, view_factor_sphere, along_track_drift | r61.py asserts |
+- R62: design_kit + restore_critical_path, burn_rate_alert (min_bad guard for coarse SLIs), time_budget; added numpy import to design_kit.

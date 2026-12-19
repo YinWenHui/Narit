@@ -4,6 +4,7 @@ mermaid_eam(...)      -> Edge/Middleware/Application Mermaid flowchart text
 store_forward(...)    -> onboard + ground buffer sizing, drain time, worst-case alarm latency
 group_alarms(...)     -> collapse an alarm storm into root-cause incidents (dependency tree + time window)
 All numbers you pass in are YOUR assumptions: label them (assumed) in the answer."""
+import numpy as np
 from dataclasses import dataclass
 
 def fmea(rows, top=None):
@@ -107,3 +108,186 @@ def backlog_drain(gen_per_day, capacity_per_day, outage_days, burst_factor=1.0, 
     extra = gen_per_day * (burst_factor - 1) * burst_days
     backlog = gen_per_day * outage_days + extra; spare = capacity_per_day - gen_per_day
     return dict(backlog=backlog, spare_per_day=spare, drain_days=(backlog / spare if spare > 0 else float('inf')))
+
+
+# ---------------------------------------------------------------- drill R22 helpers (19 Dec): availability, queueing, zones
+def availability(chain):
+    """chain: list of stages in SERIES; each stage = float A or list of floats (redundant PARALLEL units, any one is enough).
+    Returns end-to-end availability and per-stage values. A = MTBF/(MTBF+MTTR)."""
+    per = []
+    for s in chain:
+        if isinstance(s, (list, tuple)):
+            u = 1.0
+            for a in s: u *= (1 - a)
+            per.append(1 - u)
+        else: per.append(float(s))
+    tot = 1.0
+    for a in per: tot *= a
+    return tot, per
+
+def erlang_c(lam, mu, c):
+    """M/M/c: probability an arrival waits, mean wait Wq (same time unit as 1/mu). lam arrivals/s, mu service/s per worker."""
+    import math
+    a = lam / mu; rho = a / c
+    if rho >= 1: return 1.0, float('inf'), rho
+    s = sum(a**k / math.factorial(k) for k in range(c)); top = a**c / math.factorial(c) / (1 - rho)
+    pw = top / (s + top); return pw, pw / (c * mu - lam), rho
+
+def workers_for_wait(lam, mu, max_wait_s, c_max=256):
+    for c in range(1, c_max + 1):
+        pw, wq, rho = erlang_c(lam, mu, c)
+        if wq <= max_wait_s: return c, pw, wq, rho
+    return None
+
+
+# ---------------------------------------------------------------- drill R32 helpers (20 Dec): edge trade, decision matrix, latency MC
+def onboard_tradeoff(events_per_s, bits_per_event, reduction, e_compute_J_per_event, e_tx_J_per_bit, downlink_bps):
+    """Process onboard (send reduction*bits) vs send raw. Returns dict of power (W) and downlink use (fraction)."""
+    raw_bps = events_per_s * bits_per_event; red_bps = raw_bps * reduction
+    return dict(raw_bps=raw_bps, reduced_bps=red_bps,
+                P_raw_W=raw_bps * e_tx_J_per_bit, P_onboard_W=red_bps * e_tx_J_per_bit + events_per_s * e_compute_J_per_event,
+                link_raw=raw_bps / downlink_bps, link_onboard=red_bps / downlink_bps)
+
+def decision_matrix(options, weights):
+    """options: name -> {criterion: score 1..5}; weights: criterion -> weight. Returns ranking and, per criterion,
+    the weight multiplier (x0.25..x4) at which the winner changes (None = robust)."""
+    def rank(w):
+        tot = {o: sum(w[c] * s[c] for c in w) / sum(w.values()) for o, s in options.items()}
+        return sorted(tot.items(), key=lambda kv: -kv[1])
+    base = rank(weights); win = base[0][0]; flips = {}
+    for c in weights:
+        flips[c] = None
+        for m in (0.25, 0.5, 2, 3, 4):
+            w = dict(weights); w[c] *= m; r = rank(w)[0][0]
+            if r != win: flips[c] = (m, r); break
+    return base, flips
+
+def latency_mc(stages, n=100000, seed=0):
+    """stages: name -> callable(rng, n) returning samples (s). Returns per-stage median and total P50/P95/P99."""
+    import numpy as np
+    rng = np.random.default_rng(seed); tot = 0; per = {}
+    for k, f in stages.items():
+        x = f(rng, n); per[k] = float(np.median(x)); tot = tot + x
+    return per, {p: float(np.percentile(tot, p)) for p in (50, 95, 99)}
+
+
+# ---- R42: SPOF finder, backup RPO/RTO, multi-year storage plan ----
+def spof(edges, src, dst):
+    """Nodes whose removal breaks every src->dst path (single points of failure).
+    edges: list of (a, b) directed. Brute force BFS per node (fine for < 200 nodes)."""
+    from collections import defaultdict, deque
+    g = defaultdict(list)
+    for a, b in edges: g[a].append(b)
+    nodes = {n for e in edges for n in e} - {src, dst}
+    def reach(skip):
+        seen, q = {src}, deque([src])
+        while q:
+            u = q.popleft()
+            for v in g[u]:
+                if v != skip and v not in seen: seen.add(v); q.append(v)
+        return dst in seen
+    assert reach(None), 'no path at all'
+    return sorted(n for n in nodes if not reach(n))
+
+
+def backup_options(gb_per_day, options):
+    """options: {name: dict(interval_h, offsite(bool), restore_mb_s, full_tb or None)}.
+    Worst-case RPO = interval (+ offsite lag); RTO = data to restore / restore speed.
+    offsite_rpo_h: worst data loss if the whole site is lost (inf when no offsite copy).
+    Returns rows (name, rpo_h, rpo_site_loss_h, rto_h, survives_site_loss)."""
+    rows = []
+    for n, o in options.items():
+        rpo = o['interval_h']
+        size_mb = o['restore_tb'] * 1e6
+        rto = size_mb / o['restore_mb_s'] / 3600 + o.get('setup_h', 0)
+        rpo_site = o.get('offsite_rpo_h', rpo + o.get('offsite_lag_h', 0) if o['offsite'] else float('inf'))
+        rows.append((n, rpo, rpo_site, round(rto, 1), o['offsite']))
+    return rows
+
+
+def storage_plan(gb_day_raw, years, versions_kept=2, replicas=2, growth_per_year=0.0,
+                 l1_factor=1.5, l2_factor=0.2, ext_years=0):
+    """Cumulative archive TB per year: raw L0 kept forever, L1/L2 x versions_kept, x replicas.
+    growth_per_year: rate increase (e.g. higher cadence). Returns list of (year, TB)."""
+    out, tot, rate = [], 0.0, gb_day_raw
+    for y in range(1, years + ext_years + 1):
+        yr = rate * 365 / 1e3
+        tot += yr * (1 + versions_kept * (l1_factor + l2_factor))
+        out.append((y, round(tot * replicas, 2))); rate *= 1 + growth_per_year
+    return out
+
+
+# ---- R52: TCO on-prem vs cloud, quorum stale-read probability, load-shedding plan ----
+def tco(years, onprem, cloud):
+    """onprem: dict(capex, opex_y, refresh_y=None, refresh_capex=0); cloud: dict(tb0, tb_growth_y,
+    usd_tb_month, egress_tb_month, usd_egress_tb, compute_usd_month). Returns per-year cumulative lists."""
+    a, c, A, C = [], [], 0.0, 0.0
+    for y in range(1, years + 1):
+        A += (onprem['capex'] if y == 1 else 0) + onprem['opex_y']
+        if onprem.get('refresh_y') and y > 1 and (y - 1) % onprem['refresh_y'] == 0: A += onprem['refresh_capex']
+        tb = cloud['tb0'] + cloud['tb_growth_y'] * (y - 0.5)
+        C += 12 * (tb * cloud['usd_tb_month'] + cloud['egress_tb_month'] * cloud['usd_egress_tb'] + cloud['compute_usd_month'])
+        a.append(round(A)); c.append(round(C))
+    return a, c
+
+
+def quorum_stale(N, R, W, lag_mean_s, read_after_s, n=200000, seed=0):
+    import numpy as np
+    """Monte Carlo: write acked after W of N replicas; others apply after Exp(lag_mean) delay.
+    Read at read_after_s contacts R random replicas; stale if none has the write yet.
+    R + W > N -> always fresh (overlap)."""
+    rng = np.random.default_rng(seed)
+    lag = rng.exponential(lag_mean_s, (n, N)); lag.sort(axis=1)
+    lag[:, :W] = 0.0                                   # the W fastest are synchronous
+    has = lag <= read_after_s
+    pick = np.argsort(rng.random((n, N)), axis=1)[:, :R]
+    fresh = np.take_along_axis(has, pick, axis=1).any(axis=1)
+    return 1 - fresh.mean()
+
+
+def shed_plan(features, capacity):
+    """features: list of (name, priority (1 = most important), load). Keep by priority until capacity.
+    Returns (kept, shed, used)."""
+    kept, shed, used = [], [], 0.0
+    for name, pr, load in sorted(features, key=lambda f: f[1]):
+        if used + load <= capacity: kept.append(name); used += load
+        else: shed.append(name)
+    return kept, shed, used
+
+
+# ---------------------------------------------------------------- drill R62 helpers
+def restore_critical_path(tasks):
+    """tasks: {name: (duration_h, [deps])}. Earliest finish per task (topological), critical path to the latest.
+    Returns (total_h, path list, finish dict)."""
+    fin, pred = {}, {}
+    def f(n):
+        if n in fin: return fin[n]
+        d, deps = tasks[n]; best, bp = 0.0, None
+        for p in deps:
+            if f(p) > best: best, bp = fin[p], p
+        fin[n] = best + d; pred[n] = bp; return fin[n]
+    for n in tasks: f(n)
+    end = max(fin, key=fin.get); path = [end]
+    while pred[path[-1]]: path.append(pred[path[-1]])
+    return fin[end], path[::-1], fin
+
+def burn_rate_alert(good, slo=0.999, windows=((1, 14.4), (6, 6.0)), step_h=1/60, min_bad=3):
+    """Multi-window burn-rate alerting (SRE): burn = error rate / (1 - slo). Alert when the burn over BOTH the long
+    window and its 1/12 short window exceeds the threshold (fast-page 1 h @ 14.4 = 2 % budget in 1 h; 6 h @ 6).
+    good: boolean per step. min_bad: also need >= min_bad bad steps in the long window (coarse 1-min SLI at 99.9 %:
+    14.4x over 1 h = 0.86 bad min, so ONE blip would page). Returns list of (window_h, first alert index or None)."""
+    g = np.asarray(good, float); bad = 1 - g; out = []
+    for w_h, thr in windows:
+        n = max(1, int(w_h / step_h)); ns = max(1, n // 12)
+        c = np.cumsum(np.r_[0, bad]); idx = np.arange(len(g))
+        lo = np.maximum(idx + 1 - n, 0); los = np.maximum(idx + 1 - ns, 0)
+        burn = (c[idx + 1] - c[lo]) / (idx + 1 - lo) / (1 - slo); burn_s = (c[idx + 1] - c[los]) / (idx + 1 - los) / (1 - slo)
+        hit = np.nonzero((burn > thr) & (burn_s > thr) & (idx + 1 >= n) & (c[idx + 1] - c[lo] >= min_bad))[0]
+        out.append((w_h, int(hit[0]) if len(hit) else None))
+    return out
+
+def time_budget(items, requirement):
+    """items: [(name, value, 'bias'|'random')] same unit. Total = sum|bias| + RSS(random) (conservative mix).
+    Returns (total, margin = requirement/total, dominant item)."""
+    b = sum(abs(v) for _, v, k in items if k == 'bias'); r = np.sqrt(sum(v * v for _, v, k in items if k == 'random'))
+    dom = max(items, key=lambda x: abs(x[1]))[0]; tot = b + r; return tot, requirement / tot, dom
