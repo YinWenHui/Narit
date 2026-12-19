@@ -44,3 +44,9 @@ R15.3 downlink triage top-k by score at 2/5/10 % budget vs random, plus unbiased
 R16.1 bit-packed zero-suppressed event format (22 bit/hit) BitWriter/BitReader, XOR, resync on 0xEB90
 R16.2 straight-line track fit 4 DSSD layers + noise hits, combinatorial min chi2, acceptance bias
 R16.3 TC verification FSM: accept/exec timeouts, retry same id (dedupe), reject no-retry, late reports
+R17.1 browser CCSDS decode in Web Worker (DataView, CRC JS) == Python ingest stats incl. replay
+R17.2 IndexedDB persistence across reload (file:// opaque-origin trap)
+R17.3 linked brushing plot→table, UTC + Bangkok display
+R18.1 1 ev/s trigger rate -30 %: Gaussian z on 10-s bins vs Poisson LLR CUSUM, h for 30 d no FA
+R18.2 16 SiPM bias currents: peer-ratio (per-ch baseline then cross-ch median) catches +1 %/day drift
+R18.3 rate jump real (all layers, shares kept) vs one noisy layer: chi2 of layer shares

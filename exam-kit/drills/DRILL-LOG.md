@@ -201,3 +201,28 @@ Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2
 **R16.3 (8 pts)** Write the ground-side telecommand verification: acceptance in 5 s, execution in 30 s, retries without double execution.
 - Answer ‹V›: FSM SENT → ACCEPTED → DONE / REJECTED / FAILED; timeout → resend SAME TC id (onboard dedupes by id, so HV_ON never runs twice); rejection → no retry (operator decides); late/duplicate reports ignored; exec without accept = DONE. Test: {1 DONE, 2 DONE after 2 retries, 3 REJECTED, 4 FAILED after 3 tries}.
 - Lesson R16: coding rotation 2 = bit-level formats + corruption tests, physics-aware tests (acceptance, resolution vs pitch/√12), and protocol state machines with idempotent retries.
+| 17 | R17.1 | front end: binary CCSDS decode in a Web Worker (DataView, CRC in JS) | hard (cycle 2) | ~4 min | 3 | tm_decoder.html (new) |
+| 17 | R17.2 | front end: offline persistence (IndexedDB) | hard | ~2 min (origin trap) | 2 | tm_decoder.html |
+| 17 | R17.3 | front end: linked brushing plot → table, UTC + Bangkok time | hard | ~2 min | 2 | tm_decoder.html |
+
+## Round 17 (19 Dec 15:55 UTC) front end cycle 2, hard — `code/tm_decoder.html`, test `code/r17_test.js` (+ `r17_make.py`), shot `out/r17_tm_decoder.png`
+**R17.1 (10 pts)** Operators get raw downlink as hex or .bin. Build an offline page that decodes CCSDS packets (APID, seq, CRC-16, gaps, duplicates, HK/science fields) without freezing the UI, and prove it matches the ground software.
+- Answer ‹V›: Web Worker built from an inline Blob (works from file://), ArrayBuffer transferred (no copy), DataView big-endian reads, table-driven CRC-16/CCITT-FALSE, per-APID 14-bit seq wrap, dedupe on (APID, seq, body). 10 kB stream (618 packets incl. 1 replay): browser = Python `pipeline_kit.ingest` exactly (2 CRC bad, 3 lost, 1 duplicate), 160 ms. Definition trap: count "packets received" including duplicates on both sides.
+**R17.2 (6 pts)** The page must keep the last decoded pass after a browser reload (no server).
+- Answer ‹V›: IndexedDB object store `runs`, put on decode, load on start → 500 rows back after reload. Trap: Chromium gives file:// an opaque origin, IndexedDB may be blocked there → serve with `python -m http.server` (or accept no persistence offline); localStorage is too small/synchronous for MBs.
+**R17.3 (6 pts)** Link the HK plot and the packet table: select a time range on the plot, table shows only that range; show UTC and Bangkok time.
+- Answer ‹V›: canvas mouse-down/up → time range via inverse x-scale → filter rows → re-render (t 10–20 s → 57 rows); double-click reset; CRC-bad/gap markers on the time axis; times printed `HH:MM:SSZ / HH:MM:SS BKK` (UTC+7, no DST in Thailand). Store and compute in UTC, convert only at display.
+- Lesson R17: browser tools must agree with the ground software on definitions (what counts as a packet, a gap, a duplicate) — test both on the same bytes.
+| 18 | R18.1 | HK anomaly: Poisson CUSUM at 1 ev/s | harder (rot 2) | ~4 min (1 retune) | 4 | tmkit.poisson_cusum (new) |
+| 18 | R18.2 | HK anomaly: peer-ratio multichannel drift | harder (rot 2) | ~5 min (2 bugs) | 4 | tmkit.peer_ratio_flags (new, 2 fixes) |
+| 18 | R18.3 | HK anomaly: SEP vs noisy layer chi2 | harder (rot 2) | ~1 min | 2 | tmkit.layer_consistency (new) |
+
+## Round 18 (19 Dec 16:03 UTC, stream B) HK anomaly rotation 2 — solver `code/r18.py`, plot `out/r18_cusum.png`
+Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (7.5 ev/s from assumed G and flux) and R13.1 (SEP 7,500 ev/s) used the higher assumed value: scale by ~1/7.5 (quiet ≈ 6 MB/day; conclusions on batching/backpressure unchanged).
+**R18.1 (12 pts)** The quiet trigger rate is ~1 ev/s. A 30 % trigger loss starts at t = 3 h. Detect it fast with < 1 false alarm per month.
+- Answer ‹V›: at 1 ev/s, 10-s bins hold ~10 counts → Gaussian z is wrong in the tail (P(N=0|10): exact 4.5e-5 vs normal 7.8e-4) and slow: z < −3 fired 1× falsely before the change, first real alarm 2.56 h. Poisson LLR CUSUM S = max(0, S + n ln(λ1/λ0) − (λ1−λ0)Δt): h = 8 → false alarm within 0.1 d; h = 12 → 7.3 min delay, 0 FA in 30 simulated quiet days; h = 15 → 7.8 min. Rule: delay ≈ h / KL(λ1‖λ0) = h/0.05 s.
+**R18.2 (10 pts)** 16 SiPM bias currents of one BGO layer follow temperature (lunar day ±10 °C + orbit). One SiPM starts drifting +1 %/day on day 4. Detect it without temperature false alarms.
+- Answer ‹V›: absolute z on ch5 swings −4.8…+7.6 from temperature alone (useless). Peer ratio: log X − own training baseline, minus cross-channel median at each time (common mode cancels), 30-min trailing mean, robust z > 6 → flagged after 0.34 d (0.34 % drift), 0 flags on the other 15 ch. **Bugs found**: (1) dividing by the raw cross-channel median → the drifting channel changes median rank and shifts every channel; fix = baseline each channel first. (2) zero-padded `convolve(mode='same')` → edge spikes; fix = trailing mean + warm-up mask.
+**R18.3 (6 pts)** Count rate jumps ×10. Real solar particle event or a noisy layer?
+- Answer ‹V›: compare per-layer shares to quiet shares, Pearson χ² dof 6: SEP p = 0.68 (shares kept), noisy L3 χ² = 4276, p ≈ 0, largest pull L3. Caveat ‹U›: a soft SEP spectrum also shifts shares toward the upper layers, so use the coincidence-required rate (≥ 2 layers) as the physical rate and single-layer rate as the noise monitor.
+- Lesson R18: low counts → Poisson likelihood, not Gaussian z; many identical channels → compare to peers, not to fixed limits; always check edge/warm-up and rank effects in your own detector.

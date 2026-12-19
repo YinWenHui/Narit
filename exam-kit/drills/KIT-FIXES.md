@@ -20,3 +20,5 @@
 - R13 (19 Dec 11:20 UTC): stream_kit MicroBatcher, ResumableEventLog, publish_version. Tested by drills/code/r13.py.
 | 15 | code/ai_edge_kit.py | ADDED psi, drift_monitor, tree_to_rules (integer thresholds, collapse same-class branches, executable), budget_triage | r15.py asserts incl. rules == tree on 10k events |
 - R16 (19 Dec 16:00 UTC): pipeline_kit BitWriter/BitReader/pack_events/unpack_events, tmkit fit_track/best_track, stream_kit TcVerifier. Tested by drills/code/r16.py.
+| 17 | code/tm_decoder.html (NEW) | worker decode + CRC + gaps + dedupe, IndexedDB, brushing | drills/code/r17_test.js: matches pipeline_kit.ingest on 618 packets, reload persistence, brush; 0 JS errors |
+- R18 (19 Dec 16:15 UTC): tmkit poisson_cusum, peer_ratio_flags (per-ch baseline before cross-ch median; trailing mean + warm-up), layer_consistency. Tested by drills/code/r18.py. Note: quiet rate ≈ 1 ev/s (audit) supersedes R11.2's 7.5 ev/s.
