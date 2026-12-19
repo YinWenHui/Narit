@@ -28,7 +28,8 @@ def two_point_with_bias(sigma_keV=70):
     _, am_pk = multiplet_bias(AM_LINES, sigma_keV); _, pu_pk = multiplet_bias(PU_LINES, sigma_keV, seed=1)
     true_gain = 1.0                                # keV per keV (ideal detector)
     g_naive = (5486 - 5156.59)/(am_pk - pu_pk)     # what you'd compute
-    return am_pk, pu_pk, (g_naive/true_gain - 1)*100
+    off = 5486 - g_naive*am_pk                     # intercept, same convention as t4 per_strip_calibration
+    return am_pk, pu_pk, (g_naive/true_gain - 1)*100, off
 
 def bgo_dual_gain(ratio=16.0, n=20000, seed=2):
     """[I] HG/LG 12-bit channels, ratio unknown -> estimate from overlap (HG not saturated, LG > 20 counts), merge."""
@@ -123,8 +124,10 @@ def main():
     for name, L in (("Am-241", AM_LINES), ("Pu-239", PU_LINES)):
         wm, pk = multiplet_bias(L, 70)
         print(f"{name}: main {L[0][0]} keV, intensity-weighted mean {wm:.1f}, fitted peak at sigma 70 keV {pk:.1f} (bias {pk-L[0][0]:+.1f} keV)")
-    am, pu, gerr = two_point_with_bias()
-    print(f"2-point gain using main-line energies on fitted peaks: gain error {gerr:+.2f} %")
+    am, pu, gerr, off = two_point_with_bias()
+    print(f"2-point gain using main-line energies on fitted peaks: gain error {gerr:+.2f} %, offset {off:+.1f} keV")
+    g = 1 + gerr/100
+    print("  calibrated-energy error (keV) at true 170 / 1000 / 5463 keV:", [round((g - 1)*e + off, 1) for e in (170, 1000, 5463)])
     print("BGO dual gain:", bgo_dual_gain())
     print("accidental coincidence, window 1 us (assumed): quiet", accidental_coincidence(0.1, 0.1, 1e-6), "/s ; SEP 3000x3000 cps",
           accidental_coincidence(3000, 3000, 1e-6), "/s")

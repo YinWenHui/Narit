@@ -105,8 +105,8 @@ def fit_models(seed=4, n=30000):
     for name, (f, p0) in mods.items():
         p, _ = curve_fit(f, c, y, p0=p0, sigma=sy, absolute_sigma=True, bounds=bounds[name], maxfev=40000)
         r = (y - f(c, *p))/sy; chi2 = float(np.sum(r**2)); dof = len(c) - len(p)
-        rss = float(np.sum((y - f(c, *p))**2)); nn = len(c)
-        aic = nn*np.log(rss/nn) + 2*len(p)
+        rss = float(np.sum((y - f(c, *p))**2))
+        aic = chi2 + 2*len(p)   # same weighted Gaussian likelihood (known sigma_i) that curve_fit minimised
         r2 = 1 - rss/np.sum((y - y.mean())**2)
         fw, peak = fwhm_numeric(f, p, 200, 275)
         rows.append((name, chi2/dof, r2, aic, fw, peak, fw/peak*100))

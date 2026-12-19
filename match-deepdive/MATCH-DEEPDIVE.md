@@ -178,7 +178,7 @@ Mode manager with stated rule + inferred guards: Storage→Observation refused; 
 5. **Noise budget**: FWHM of 140–205 keV; electronic σ ≈ 62 keV explains most; "other" σ 0–62 keV (L2-X Pu is fully explained by noise). The Fig 8 σ is read by eye from one DSSD, so treat as ±10 %. [I]
 6. **LSENS critique**: G+Exp-tail χ²/DoF = 0.017–0.086 on L1, L2, L6, L7 for Am, far below 1 → bin errors over-estimated or χ² not normalised the usual way; R² spans only 0.982–0.996 so it cannot rank models; AIC and χ² can. Ask how σ_i was defined. [I]
 7. ASR Table 4 vs LSENS Hyper-EMG (Am): L1 3.29 vs 3.09 %, L7 2.96 vs 2.92 % → not the same fit set; quote each with its paper. [I]
-8. Synthetic spectrum at the paper's scale (peak 254 ADC, σ 3, two-component tail): AIC Gaussian 709, G+Exp 683, EMG 609, **Hyper-EMG 438**; χ²/DoF 41 → 0.89; R² 0.978–0.999. Same ranking as LSENS. [I]
+8. Synthetic spectrum at the paper's scale (peak 254 ADC, σ 3, two-component tail): AIC = χ² + 2k (the same weighted likelihood the fit minimises): Gaussian 2928, EMG 689, G+Exp 406, **Hyper-EMG 72**; χ²/DoF 41 → 0.89; R² 0.978–0.999. Hyper-EMG wins, as in LSENS. Score AIC with the likelihood you fitted: an unweighted-RSS AIC wrongly put EMG ahead of G+Exp here (caught in PR review). [I]
 
 ```mermaid
 flowchart TD
@@ -266,7 +266,7 @@ Extra sources: IAEA decay data [Am-241](https://www-nds.iaea.org/act_ddl/data/Am
 
 ### 6A. DSSD / BGO
 - **Alpha sources are multiplets** [S IAEA]: Am-241 5486 keV 84.45 %, 5443 keV 13.23 %, 5388 keV 1.66 %; Pu-239 5156.59 keV 70.79 %, 5143.82 keV 17.14 %, 5105.81 keV 11.87 %. At MATCH resolution (σ ≈ 70 keV, FWHM ≈ 165 keV) the lines merge.
-- Worked [I]: intensity-weighted means are 5478.6 keV (Am) and 5148.4 keV (Pu). A single-peak fit with a low-energy tail lands about 23 keV (Am) and 24 keV (Pu) below the main line. Because both peaks shift by about the same amount, the two-point **gain** error is only −0.37 %, but the **offset** picks up about −23 keV. Drill R8.3 found the same trap: fit a fixed-ratio multiplet and take the gain from two sources. The papers quote only the main-line energies (5486 and 5157 keV) and do not say whether they modelled the multiplets.
+- Worked [I]: intensity-weighted means are 5478.6 keV (Am) and 5148.4 keV (Pu). A single-peak fit with a low-energy tail lands about 23 keV (Am) and 24 keV (Pu) below the main line. Because both peaks shift by about the same amount, the two-point **gain** error is only −0.37 %, but the fitted **offset** (off = E_Am − gain·ADC_Am) comes out about **+43 keV** instead of 0. Calibrated energies then read about 42 keV high at 170 keV (MIP region), 39 keV high at 1 MeV, and 23 keV high at the Am peak. Drill R8.3 found the same trap: fit a fixed-ratio multiplet and take the gain from two sources. The papers quote only the main-line energies (5486 and 5157 keV) and do not say whether they modelled the multiplets.
 - **BGO dual gain** (high/low gain is stated; the gain ratio and counts per MeV below are my assumptions) [I]: with a high gain of 40 counts per MeV and a ratio of 16, the high-gain channel saturates (4095 counts) at 102 MeV and the low-gain channel reaches 1638 MeV. The ratio is estimated from events where both channels are valid (high gain below 3800, low gain above 20 counts): median 15.99, linear fit 16.01. After merging the two channels, the 95th-percentile energy error is 1.8 %, inside the ≤ 9 % BGO requirement.
 - **Accidental coincidences** (the coincidence window is my assumption, 1 µs): R_acc = 2τR₁R₂ → 2×10⁻⁸ /s when quiet; 18 /s when both layers see 3000 cps in a solar particle (SEP) storm. Coincidence logic stops being clean exactly when Flux Mode is needed.
 
@@ -296,7 +296,7 @@ Extra sources: IAEA decay data [Am-241](https://www-nds.iaea.org/act_ddl/data/Am
 - MATCH's share of that link: 22 bit/s when quiet (0.0004 %), 6.6 kbit/s at 10 events/s (0.11 %), 223 kbit/s in an SEP storm (3.9 %). Buffer needed for a 12-hour gap with 2× margin: 0.24 MB, 71 MB and 2.4 GB respectively. So data volume becomes a problem only during SEP storms, which is why Flux Mode (rates rather than full events) exists.
 
 ### Likely questions (round 2)
-- Why does the Am-241 peak sit slightly below 5486 keV, and does that matter? (The 5443 keV line and the low-energy tail pull it down. The gain barely changes, but the offset shifts about −23 keV. Fit a fixed-ratio multiplet.)
+- Why does the Am-241 peak sit slightly below 5486 keV, and does that matter? (The 5443 keV line and the low-energy tail pull it down. The gain barely changes (−0.37 %), but the two-point offset comes out about +43 keV, so low-energy deposits read about 40 keV high. Fit a fixed-ratio multiplet.)
 - Does MATCH need SAA handling? (Not in lunar orbit; Storage Mode during the belt crossings on transfer. Its "SAA" is the magnetotail, the Moon blocking the sky, and occultation of the link.)
 - What happens to the count rate in a huge SEP storm? (Dead-time saturation; if the dead time is paralyzable the measured rate falls above about 3.7 kcps. Use a live-time counter; switch to Flux Mode.)
 - Is MATCH's downlink a bottleneck? (Not in quiet time, about 0.24 MB/day; yes during SEP storms.)

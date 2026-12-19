@@ -104,10 +104,10 @@ resolution budget (keV/ADC=21.55); cols: layer src res% FWHM_keV FWHM_ADC sigma_
 LSENS AIC wins {'Am': {'Gaussian': 0, 'G+Exp': 10, 'EMG': 0, 'HyperEMG': 22}, 'Pu': {'Gaussian': 4, 'G+Exp': 7, 'EMG': 9, 'HyperEMG': 12}} | R2 range (0.982, 0.996) | chi2/dof<0.1: [(('L1', 'G+Exp'), 0.017), (('L2', 'G+Exp'), 0.086), (('L6', 'G+Exp'), 0.021), (('L7', 'G+Exp'), 0.017), (('L7', 'HyperEMG'), 0.058)]
 
 synthetic fit (model, chi2/dof, R2, AIC, FWHM_ADC, peak_ADC, res%)
-   Gaussian 41.159 0.978 708.76 8.876 251.398 3.531
-   G+Exp 5.736 0.985 682.844 7.016 252.496 2.779
-   EMG 9.734 0.994 609.144 8.884 252.646 3.516
-   HyperEMG 0.886 0.999 437.554 8.505 252.211 3.372
+   Gaussian 41.159 0.978 2928.308 8.876 251.398 3.531
+   G+Exp 5.736 0.985 405.795 7.016 252.496 2.779
+   EMG 9.734 0.994 689.37 8.884 252.646 3.516
+   HyperEMG 0.886 0.999 72.259 8.505 252.211 3.372
 
 ===== t5a_autocal =====
 threshold lesson: {0.5: {'threshold_ADC': 215.2, 'Pu_peak_ADC': 239.9, 'Pu_survives': True}, 0.0: {'threshold_ADC': 252.1, 'Pu_peak_ADC': 239.9, 'Pu_survives': False}}
@@ -153,7 +153,8 @@ E_meas<30 MeV, e/p only: GBT acc 1.0 n 1609
 == A. DSSD/BGO
 Am-241: main 5486 keV, intensity-weighted mean 5478.6, fitted peak at sigma 70 keV 5463.3 (bias -22.7 keV)
 Pu-239: main 5156.59 keV, intensity-weighted mean 5148.4, fitted peak at sigma 70 keV 5132.4 (bias -24.2 keV)
-2-point gain using main-line energies on fitted peaks: gain error -0.37 %
+2-point gain using main-line energies on fitted peaks: gain error -0.37 %, offset +43.1 keV
+  calibrated-energy error (keV) at true 170 / 1000 / 5463 keV: [42.5, 39.4, 22.7]
 BGO dual gain: {'ratio_true': 16.0, 'ratio_median': 15.9874606918239, 'ratio_fit': 16.009256202651386, 'hg_saturates_MeV': 102.375, 'lg_max_MeV': 1638.0, 'merged_err_p95_pct': 1.7753850165833533}
 accidental coincidence, window 1 us (assumed): quiet 2e-08 /s ; SEP 3000x3000 cps 18.0 /s
 == B. SAA vs lunar orbit
