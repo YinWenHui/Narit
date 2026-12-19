@@ -792,3 +792,24 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R68.1 decimation of 100 d at 1 Hz: stride sampling drops the single-sample glitch. Min-max and LTTB keep it. Kit gap: pure-Python minmax_decimate takes 944 ms, so I added minmax_decimate_np (30 ms). LTTB 46 ms.
 - R68.2 slow degradation confounded with the beta-angle season: the naive slope is about 0 (-0.04 C/yr). OLS with |beta| + eclipse covariates gives +0.86 ± 0.26 C/yr (true +1.46, within 2.3 sigma). AR(1) inflation is needed on sigma, and you need at least one full beta cycle before you can claim a trend.
 - R68.3 sensor-pair EWMA residual: alarm 15.8 h into the drift (33 mC divergence) while the limits are never hit. Two sensors only tell you that they disagree; a third sensor or a thermal model breaks the tie.
+
+## Audit note 4 (20 Dec 06:10 Bangkok, audit thread) — red-team of R22–R67 (MATCH-claim lines + spot maths)
+- MATCH facts used in drills all consistent with papers: 6 modes incl. Flux ‹V›, TMR ‹V›, L1/L2 vs L6/L7 facing ‹V›, 25–100 MeV protons / punch-through above ~100 MeV ‹V›, 4 DSSD layers ‹V›; data policy, CN path, Queqiao-2 path correctly ‹U›.
+- Re-computed ✓: R31.1 Moon half-angle 63.7°, 28 % sky; R41 β* 63.7°, eclipse 45.1 min, ~107 full-sun days/yr; R51.1 Δv 1.03/4.13 m/s, 17–66 kg/yr; CCSDS randomizer x⁸+x⁷+x⁵+x³+1 → ff 48 0e c0 9a 0d 70 bc ‹S›.
+- No new errors found. Rates use ~1 trigger/s (c17 applied).
+
+## Round 69 (stream A, 19 Dec 23:07 UTC) — detector signals + peak fitting, cycle 7 (harder) — solver `code/r69.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 69 | R69.1 | re-optimise shaping time as leakage grows | harder (cycle 7) | ~2 min | 3 | pulse_kit.enc_vs_tau (new) |
+| 69 | R69.2 | baseline estimation at SEP rate | harder | ~2 min (1 test fix) | 3 | pulse_kit.baseline_estimates (new) |
+| 69 | R69.3 | background-model systematic on line position | harder | ~3 min (1 setup change) | 4 | pulse_kit.fit_peak_bkg (new) |
+
+- R69.1: series noise ∝ 1/τ, parallel (leakage shot) noise ∝ I·τ → τ_opt = √(a/b). Leakage ×10 (radiation, ‹U›) → τ_opt 4.0 → 1.27 µs; keeping 4 µs costs 28 % ENC. Make shaping time commandable; cooling reduces leakage. Shorter τ also helps pile-up at SEP rates.
+- R69.2: whole-record average includes pulse tails → +38 ADC at 2000/s (energy scale shifts −). Gated median of pre-trigger window (gap 10 samples) +0.5 ADC. First version ran 1/s for 0.5 s → zero events (NaN) → 20/s.
+- R69.3: fit const/lin/quad background; accept models by χ²/ndf; spread of accepted μ = systematic. Here const is rejected (biased −0.5) and lin/quad agree (syst 0.01 ≪ stat 0.43) — report both terms anyway; at high stats the systematic would dominate.
+
+## R70 (stream B) pipeline (CCSDS, SQL) cycle 7, harder
+- R70.1 COP-1 FARM model: my test expected a late duplicate N(S)=3 at V(R)=9 to be discarded. In the spec it is 6 behind, which is beyond NW=5, so it is LOCKOUT. The test was wrong, not FARM. A stale frame from an old session also locks out; recovery is Unlock + Set V(R) BC frames.
+- R70.2 merge across a 14-bit wrap: unwrap seq with OBT, ROW_NUMBER (crc_ok desc, rs_corr asc, ert), LAG gaps found 15/15. The first SQL used a correlated MIN(obt) per row and took 81 s; a CTE once per APID takes 0.15 s. Naive DISTINCT(apid,seq) loses 3600 packets to aliasing.
+- R70.3 nondeterministic reprocessing: the first test showed NO difference because Python 3.12 sum() is compensated (numpy is pairwise). A plain accumulation loop gives a different hash for 1, 4 and 7 workers; fsum gives identical hashes.
