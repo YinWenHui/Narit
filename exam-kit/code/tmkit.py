@@ -813,3 +813,40 @@ def layer_consistency(counts, base_frac):
     from scipy.stats import chi2 as _c
     c = np.asarray(counts, float); e = c.sum() * np.asarray(base_frac, float); pull = (c - e) / np.sqrt(e)
     x2 = float((pull ** 2).sum()); return x2, float(_c.sf(x2, len(c) - 1)), int(np.argmax(np.abs(pull)))
+
+# ---------------------------------------------------------------- drill R28 (20 Dec): irregular cadence, mode-aware limits, orbit folding
+def rate_jump_flags(t, x, max_rate, min_dt=None):
+    """Jump detector in units per SECOND (not per sample): |dx/dt| > max_rate. Samples after a gap > min_dt are not
+    compared (unknown evolution across the gap). Works for variable cadence (1 s nominal, 10 s safe mode, occultation gaps)."""
+    t = np.asarray(t, float); x = np.asarray(x, float); dt = np.diff(t); dx = np.diff(x)
+    r = np.abs(dx) / np.maximum(dt, 1e-9); f = r > max_rate
+    if min_dt is not None: f &= dt <= min_dt
+    return np.r_[False, f]
+
+def mode_limit_flags(t, x, mode, limits, settle_s=0.0):
+    """limits: dict mode -> (lo, hi) or None (no check). Samples within settle_s after a mode change are not checked."""
+    t = np.asarray(t, float); x = np.asarray(x, float); mode = np.asarray(mode)
+    chg = np.r_[True, mode[1:] != mode[:-1]]; last = np.maximum.accumulate(np.where(chg, t, -np.inf))
+    out = np.zeros(len(x), bool)
+    for m, lim in limits.items():
+        if lim is None: continue
+        sel = (mode == m) & (t - last >= settle_s); lo, hi = lim
+        out |= sel & ((x < lo) | (x > hi))
+    return out
+
+def plot_gappy(t, x, max_gap, ax=None, **kw):
+    """Plot with line BREAKS at gaps > max_gap (no fake interpolation across Earth occultation / safe mode)."""
+    import matplotlib.pyplot as plt
+    t = np.asarray(t, float); x = np.asarray(x, float).copy(); ax = ax or plt.gca()
+    br = np.r_[False, np.diff(t) > max_gap]; tt = np.insert(t, np.flatnonzero(br), np.nan); xx = np.insert(x, np.flatnonzero(br), np.nan)
+    ax.plot(tt, xx, **kw); return ax
+
+def orbit_fold(t, x, period, nbins=60):
+    """Superposed-epoch matrix: rows = orbit number, cols = phase bin (mean). Reveals orbit-to-orbit drift hidden by the cycle."""
+    t = np.asarray(t, float); k = (t // period).astype(int); ph = ((t % period) / period * nbins).astype(int)
+    M = np.full((k.max() + 1, nbins), np.nan)
+    for i in range(k.max() + 1):
+        for j in range(nbins):
+            m = (k == i) & (ph == j)
+            if m.any(): M[i, j] = x[m].mean()
+    return M

@@ -328,3 +328,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R26.3 (8 pts)** Quiet trigger ~1/s in 10-s bins; the rate drops 30 % at an unknown time to an unknown new level. Detect without tuning to the new rate.
 - Answer ‹V›: Bayesian online changepoint (Adams & MacKay 2007), Poisson likelihood with Gamma prior, hazard 1/500 bins: run length resets at bin 328 (true 300) → 280 s delay, 0 false resets before. Unlike CUSUM (R18.1) it needs no post-change rate; cost O(run length) per bin (truncate at 600).
 - Lesson R26: say what failed. A tested negative result ("methods tie, fault size dominates") is a stronger exam answer than a textbook claim.
+| 27 | R27.1 | coding: integer log-binned histogram | hard (cycle 3) | ~3 min | 3 | onboard_kit.log_bin_int/log_bin_edges (new module) |
+| 27 | R27.2 | coding: 2-clock-domain event builder | hard (cycle 3) | ~5 min (1 fail) | 4 | onboard_kit.unwrap_counter/match_clock_domains |
+| 27 | R27.3 | coding: golden vs fast trigger model | hard (cycle 3) | ~3 min | 4 | onboard_kit.trigger_golden/trigger_fast |
+
+## Round 27 (19 Dec 18:12 UTC, stream B) coding cycle 3 — solver `code/r27.py`, new `code/onboard_kit.py`
+**R27.1 (8 pts)** In Flux mode MATCH sends histograms, not events. Bin 14-bit ADC values on a log scale with integer operations only.
+- Answer ‹V›: bin = (MSB index << 3) | 3 bits below the MSB (CLZ / priority encoder + shift + mask). 8 bins per octave, 12.5 % width, 112 bins (224 B with 16-bit counts) vs 16384 linear (32 kB). 100 % of 200 k ADC values fall inside their bin's edges. Examples: 8→24, 100→52, 16383→111.
+**R27.2 (12 pts)** DSSD events carry a 32-bit 40 MHz counter (wraps every 107 s); BGO events carry their own clock (3.2 s offset, 50 ppm drift, 50 ns jitter, 5 % missing, 200 noise events). Build matched events.
+- Answer ‹V›: unwrap (36 wraps); coarse offset = peak of ALL pairwise differences within ±10 s over the first 300 events; then fit tb = a·ta + b on a span that doubles each step with a shrinking window; final two-pointer match ±2 µs → offset 3.217000 s, drift 50.00 ppm, 3799/3799 matched, 0 wrong. **Fail on 1st try**: nearest-neighbour differences find nothing when the offset (3.2 s) is larger than the event spacing (1 s).
+**R27.3 (10 pts)** Write a reference (golden) model of the coincidence trigger (top AND bottom AND BGO within 4 clocks, 80-clock dead time) and a fast version; prove they agree.
+- Answer ‹V›: clock-by-clock loop = what the VHDL testbench compares against; numpy version (last-pulse accumulate + sparse dead-time pass) → 413 vs 413 triggers, identical indices on 4 M clocks with 200 kHz noise singles. Accidental estimate 3·R³·τ² ≈ 24 per 0.1 s ‹U› (order of magnitude; window/clearing details change it; 13 extra seen). At quiet ~1 ev/s, accidentals are negligible.
+- Lesson R27: cycle-3 coding = integer/bit-level thinking for onboard, robust matching when assumptions (spacing > offset) fail, and golden-model vs optimized-model equivalence tests.
+| 28 | R28.1 | telemetry: variable cadence + occultation gaps, per-second jump detector, gap-broken plot | harder (cycle 3) | ~4 min (2 threshold fixes) | 3 | tmkit.rate_jump_flags, plot_gappy (new) |
+| 28 | R28.2 | telemetry: mode-aware limits (MATCH modes) + settle time | harder | ~2 min | 2 | tmkit.mode_limit_flags (new) |
+| 28 | R28.3 | telemetry: orbit-folded heatmap reveals slow warming | harder | ~3 min (1 data fix) | 2 | tmkit.orbit_fold (new) |
+
+## Round 28 (19 Dec 18:18 UTC) telemetry plotting + anomaly cycle 3, harder — solver `code/r28.py`, plots `out/r28_gappy.png`, `out/r28_fold.png`
+**R28.1 (8 pts)** 12 h of detector temperature: 1 s cadence in Observation, 10 s in Standby, no data during Earth occultation (~20 % of each 117.8-min orbit, assumed). Your jump detector fires at every gap. Fix the detector and the plot.
+- Answer ‹V›: compare in units per SECOND and do not compare across gaps: |ΔT/Δt| > 0.5 °C/s only when Δt ≤ 15 s → 0 flags; naive per-sample "6 × median |ΔT|" → 8 flags, 6 of them at occultation gaps. Plot with line breaks at gaps (insert NaN) instead of drawing straight lines across occultation. Threshold must exceed both physics (orbit slope ≈ 0.01 °C/s) and the 1-s noise difference (4σ).
+**R28.2 (8 pts)** Payload current differs by mode (MATCH modes: Storage, Standby, Calibration, Observation, Flux, Baseline ‹V S10›). One limit set raises alarms at every mode change. Design the check.
+- Answer ‹V›: limit table per mode (Observation 0.75–0.85 A, Standby 0.30–0.40, Calibration 1.0–1.2; assumed) + 20 s settle time after each mode change → 1 event = the real +80 mA fault (100 % of its samples); flat limits → 3 events (mode changes, false). Mode must come from the HK status word, not inferred.
+**R28.3 (8 pts)** A +0.3 °C/h warming starts after 4 h but is invisible under the ±12 °C orbit swing. Show it.
+- Answer ‹V›: superposed-epoch / orbit-fold matrix (orbit # × phase bin) minus the first 2 orbits → offsets 0, 0, 0.25, 0.84, 1.43, 2.02, 2.35 °C; visible from orbit 3 (onset at orbit 2.0). White columns = occultation (no data, not zero).
+- Lesson R28: in lunar orbit the data are gappy and mode-dependent: always normalise by Δt, condition limits on mode, and remove the orbit cycle before looking for trends.
