@@ -16,3 +16,6 @@
 | 10 | code/gnc_kit.py | ADDED q_from_dcm (Shepperd), triad(), eclipse_max_minutes() | r10.py asserts + 200 random q round trips |
 - R11 (19 Dec 11:05 UTC): design_kit merge_best, event_budget, backlog_drain. Tested by drills/code/r11.py. Note: MATCH lunar orbit = no SAA (R7.2 is LEO-only).
 | 12 | code/sql_kit.py | ADDED ROLLUP_DDL/REFRESH/HOURLY, LATEST_DDL/UPSERT, bucket_docs | r12.py asserts |
+| PR5 review | code/pipeline_kit.py | ingest(): skip replayed CRC-good packets (apid,seq,body) before gap count/insert; stats.duplicates | same packet twice → 1 event, gaps 0; check_env ALL GOOD |
+- R13 (19 Dec 11:20 UTC): stream_kit MicroBatcher, ResumableEventLog, publish_version. Tested by drills/code/r13.py.
+| 15 | code/ai_edge_kit.py | ADDED psi, drift_monitor, tree_to_rules (integer thresholds, collapse same-class branches, executable), budget_triage | r15.py asserts incl. rules == tree on 10k events |

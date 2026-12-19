@@ -159,3 +159,33 @@ Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2
 **R12.3 (10 pts)** Store MATCH-like detector events (t, layer, strip x/y, ADC; 200 k events/h here) in a document DB. Design the document, check size limits, compare with relational for a filtered histogram.
 - Answer ‹V›: bucket pattern, one doc per detector per minute, columnar arrays + `fields` list, `n` precomputed: 60 docs, ≤ 100 kB each; 16 MB doc limit → ~9000 ev/s max at 60 s buckets (SEP storm → shorter buckets or rows). Histogram of layer 2, 600–1800 s: relational 11 ms vs JSON unpack 37 ms, same result. Docs win for "give me minute X" and per-bucket counts; relational/columnar (Parquet) wins for per-event filters. Index docs on (det, t0).
 - Lesson R12: DB answers score on correctness traps (gaps, late, out-of-order) more than on engine names.
+| 13 | R13.1 | back end: micro-batch writer + backpressure | hard (rot 2) | ~4 min | 4 | stream_kit.MicroBatcher (new) |
+| 13 | R13.2 | back end: atomic calib version switch | hard (rot 2) | ~2 min | 3 | stream_kit.publish_version (new) |
+| 13 | R13.3 | back end: SSE resume Last-Event-ID | hard (rot 2) | ~1 min | 2 | stream_kit.ResumableEventLog (new) |
+
+## Round 13 (19 Dec 11:12 UTC, stream B) back end rotation 2 — solver `code/r13.py`
+**R13.1 (12 pts)** In a solar particle event MATCH data arrive ×1000 (≈ 7,500 ev/s, from R11.2). The writer commits each event. What breaks, and redesign it.
+- Answer ‹V›: commit-per-row = 1,794 rows/s (fsync per commit) → falls behind 7,500 ev/s. Micro-batch (flush at 500 rows or 200 ms, one transaction, executemany) = 160,925 rows/s (×90), max added latency 200 ms. Bounded queue (capacity 1000 → 500 rejected) → backpressure: pause the reader / leave data in the durable log (Kafka offset not advanced), never drop silently. Scale: partition by APID, COPY in PG.
+**R13.2 (10 pts)** New calibration v2 must be applied to a month of L1 while the API keeps serving v1. Users must never see a mix; rollback must be instant.
+- Answer ‹V›: versioned rows PK (version, t); backfill v2 in the background (mid-backfill reads still 100 % v1); serve through VIEW joined to a `served` pointer; switch pointer in ONE transaction → 1000 rows all v2. Rollback = point back to v1. API: default current, `?calib=v1` pinned for reproducible papers. (PG: same with a view or table rename in one txn.)
+**R13.3 (8 pts)** Operators' browsers drop the SSE stream (Wi-Fi, laptop sleep). On reconnect they must not miss alarms.
+- Answer ‹V›: event ids + Last-Event-ID header; server ring of last 600 events: gone 50 s → replay 50 (ids 951–1000); gone 15 min → 'resync' (409/410): client loads REST snapshot (with its last id) then subscribes. Alarms also persisted in DB (state = source of truth, stream = notification).
+- Lesson R13: back-end rotation-2 marks = throughput under burst (batching, backpressure), safe reprocessing (versioned + atomic switch), and reconnect semantics (ids, replay, resync).
+
+## Audit note 2 (19 Dec 15:50 UTC, audit thread) — red-team of R10–R13
+- R10.1/R10.2 numbers re-computed ✓ (T 117.8 min, eclipse 46.4 min, β 71.0°, 43 Wh, FSPL 223.1 dB, occultation 39 % edge-on, 1.3 s light time).
+- R11.2 likely unit slip ‹G›: "GCR ~4 /cm²/s/sr" — the commonly quoted figure is ~4 particles/cm²/s OMNIDIRECTIONAL at 1 AU near solar minimum, i.e. ~0.3 /cm²/s/sr (÷4π). With G 1.87 cm² sr → ~0.6 trigger/s, not 7.5 (×~12 lower). Data rate/storage then ~12× smaller; SEP ×1000 ≈ 600 ev/s. Conclusions (storage not the problem; SEP needs Flux Mode/batching) still hold. Say "order of 1 event/s quiet" and that ICRC's identified-event rates are e 0.03, p 0.003, α 0.001 cps ‹V› [p-icrc-match-full]. R13.1's 7,500 ev/s inherits this input: fine as a stress test, not a MATCH estimate.
+- R11.1: CNSA→NARIT delivery path ‹U› correctly marked assumed ✓.
+- R12, R13 method answers ✓ (no MATCH facts asserted).
+| 15 | R15.1 | AI: label-free drift monitor (PSI + KS) → retrain trigger | hard (cycle 2) | ~2 min | 2 | ai_edge_kit.psi/drift_monitor (new) |
+| 15 | R15.2 | AI: dE–E particle ID tree → integer FPGA rules | hard | ~4 min (2 fixes) | 4 | ai_edge_kit.tree_to_rules (new; float-threshold + executable fixes) |
+| 15 | R15.3 | AI: onboard downlink triage under budget | hard | ~1 min | 1 | ai_edge_kit.budget_triage (new) |
+
+## Round 15 (19 Dec 15:41 UTC, after pause) AI algorithms cycle 2, hard — solver `code/r15.py`
+**R15.1 (8 pts)** No labels in flight. After a thermal change the detector gain slowly drifts. How does the ground AI system notice that its model/calibration is stale and trigger retraining?
+- Answer ‹V›: monitor input/score distributions vs a reference window: PSI (> 0.25 = shift) AND two-sample KS (p < 1e-3) for 2 windows in a row. Synthetic Am-241 peak with +2 % gain ramp from event 6000: no alarm before, first alarm at event 8500 (gain +0.83 %). Action: recalibrate (bitemporal calib row, R2.2), re-baseline detector, retrain if needed, keep the old model for comparison (shadow).
+**R15.2 (10 pts)** Onboard particle ID (e / p / α) from ΔE–E on an FPGA with no floating point. α is rare (3 %, assumed). Build and export the classifier.
+- Answer ‹V›: depth-3 decision tree on integer ADC values → nested integer compares (`tree_to_rules`): acc 0.996 but α recall 0.89; `class_weight='balanced'` → α recall 0.95 (acc 0.992). Boosted model on ground: α recall 0.99 (use it to re-label downlinked events). Exported rules reproduce the tree exactly on 10 000 test events. Drill fixes: thresholds like 197.5 must become `<= 197` for integer inputs; collapse branches with identical leaves.
+**R15.3 (6 pts)** Downlink allows only 10 % of events. 0.5 % are scientifically interesting (rare). How do you choose what to send?
+- Answer ‹V›: rank by onboard priority score and keep top-k: rare kept 78 % at 10 % budget (random: 10.5 %); 52 % at 2 %. Always also send per-minute counts + histograms of ALL events (unbiased rates) and a 1 % random sample (to measure the classifier's misses, avoid selection bias).
+- Lesson R15: in space AI, say how you will know the model is wrong in flight (drift monitor, random sample, shadow mode), not only how you train it.

@@ -40,3 +40,47 @@ def pot_threshold(scores, target_p, q0=0.98):
 def mahalanobis_shrunk(Xtrain, X):
     from sklearn.covariance import LedoitWolf
     lw = LedoitWolf().fit(Xtrain); return lw.mahalanobis(X), lw.shrinkage_
+
+# ---- added drill round 15 (19 Dec): drift monitor, tree -> FPGA rules, downlink triage ----
+def psi(ref, cur, bins=10):
+    """Population Stability Index on quantile bins of ref. <0.1 stable, 0.1-0.25 watch, >0.25 shift (rule of thumb)."""
+    edges = np.unique(np.quantile(ref, np.linspace(0, 1, bins + 1))); edges[0], edges[-1] = -np.inf, np.inf
+    p = np.histogram(ref, edges)[0] / len(ref) + 1e-6; q = np.histogram(cur, edges)[0] / len(cur) + 1e-6
+    return float(np.sum((q - p) * np.log(q / p)))
+
+def drift_monitor(ref, stream, win=500, psi_thr=0.25, ks_alpha=1e-3, persist=2):
+    """Slide non-overlapping windows over stream; flag when PSI > thr AND KS p < alpha for `persist` windows in a row.
+    Returns list of (start_index, psi, ks_p, flag) and first alarm index or None."""
+    out = []; run = 0; first = None
+    for i in range(0, len(stream) - win + 1, win):
+        w = stream[i:i + win]; P = psi(ref, w); p = stats.ks_2samp(ref, w).pvalue
+        hit = P > psi_thr and p < ks_alpha; run = run + 1 if hit else 0
+        if run >= persist and first is None: first = i
+        out.append((i, P, p, hit))
+    return out, first
+
+def tree_to_rules(tree, feature_names, scale=None, class_names=None, int_inputs=True):
+    """sklearn DecisionTreeClassifier -> nested if/else with INTEGER thresholds (FPGA/MCU friendly).
+    int_inputs: features are integer ADC counts -> x <= 197.5 becomes x <= 197 (exact). scale: feature -> LSB size
+    if the tree was trained in physical units. Branches whose leaves all give the same class are collapsed."""
+    t = tree.tree_
+    def leaf_class(n):
+        if t.children_left[n] == -1: return {int(np.argmax(t.value[n][0]))}
+        return leaf_class(t.children_left[n]) | leaf_class(t.children_right[n])
+    lines = []
+    def rec(n, d):
+        ind = '  ' * d; lc = leaf_class(n)
+        if len(lc) == 1:
+            c = lc.pop(); lines.append(f'{ind}return {class_names[c]!r}' if class_names else f'{ind}return {c}'); return
+        f = feature_names[t.feature[n]]; thr = t.threshold[n]
+        if scale and f in scale: thr = thr / scale[f]
+        if int_inputs or (scale and f in scale): thr = int(np.floor(thr))
+        lines.append(f'{ind}if {f} <= {thr}:'); rec(t.children_left[n], d + 1)
+        lines.append(f'{ind}else:'); rec(t.children_right[n], d + 1)
+    rec(0, 0); return '\n'.join(lines)
+
+def budget_triage(scores, budget_frac):
+    """Keep the top budget_frac of events by priority score (onboard downlink triage). Returns boolean mask."""
+    k = int(len(scores) * budget_frac); keep = np.zeros(len(scores), bool)
+    if k: keep[np.argpartition(-np.asarray(scores), k - 1)[:k]] = True
+    return keep
