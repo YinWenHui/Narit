@@ -189,3 +189,27 @@ Note on R7.2: MATCH is in lunar orbit (~200 km), so no SAA/radiation belts. R7.2
 **R15.3 (6 pts)** Downlink allows only 10 % of events. 0.5 % are scientifically interesting (rare). How do you choose what to send?
 - Answer ‹V›: rank by onboard priority score and keep top-k: rare kept 78 % at 10 % budget (random: 10.5 %); 52 % at 2 %. Always also send per-minute counts + histograms of ALL events (unbiased rates) and a 1 % random sample (to measure the classifier's misses, avoid selection bias).
 - Lesson R15: in space AI, say how you will know the model is wrong in flight (drift monitor, random sample, shadow mode), not only how you train it.
+| 16 | R16.1 | coding: bit-packed event format encode/decode | hard (rot 2) | ~4 min | 4 | pipeline_kit BitWriter/BitReader/pack_events/unpack_events (new) |
+| 16 | R16.2 | coding: track fit + hit combinatorics | hard (rot 2) | ~4 min (1 fail) | 4 | tmkit.fit_track/best_track (new) |
+| 16 | R16.3 | coding: TC verification state machine | hard (rot 2) | ~2 min | 3 | stream_kit.TcVerifier (new) |
+
+## Round 16 (19 Dec 15:49 UTC, stream B) coding rotation 2 — solver `code/r16.py`
+**R16.1 (10 pts)** Define a compact zero-suppressed event format for MATCH (7 layers × 16 ch, 14-bit ADC) and write encoder + decoder that survives corruption.
+- Answer ‹V›: per event sync 0xEB90 (16) + nhit (8) + time µs (32) + nhit × [layer 4 | strip 4 | adc 14] = 22 bit/hit, byte-align, XOR8. 200 events: 4,866 B vs 46,200 B fixed (×9.5). Bit flip + junk inserted → 198/198 decoded events exact, 3 rejected by checksum, resync by searching next 0xEB90. C#: `ulong` accumulator + shift/mask, `BinaryPrimitives` for header.
+**R16.2 (12 pts)** Reconstruct particle direction from 4 DSSD layers (L1, L2 top; L6, L7 bottom; 8 strips × 4 mm; z spacing assumed 0/−1/−6/−7 cm). Two layers have an extra noise hit.
+- Answer ‹V›: weighted LSQ line x(z), y(z), σ = pitch/√12 = 1.15 mm; try every one-hit-per-layer combination (product), keep min χ²/ndf (ndf = 2N−4). True hits chosen 97.6 %, zenith error +0.03° ± 1.17° (expected ~1.3° from strip size / 7 cm lever arm). **Fail on 1st try**: generated tracks leaving the 32 mm active area were clipped to edge strips → −3.2° bias, 4.8° rms. Fix: geometric acceptance (track must cross all active areas; real data: missing layer → no hit, not an edge hit).
+**R16.3 (8 pts)** Write the ground-side telecommand verification: acceptance in 5 s, execution in 30 s, retries without double execution.
+- Answer ‹V›: FSM SENT → ACCEPTED → DONE / REJECTED / FAILED; timeout → resend SAME TC id (onboard dedupes by id, so HV_ON never runs twice); rejection → no retry (operator decides); late/duplicate reports ignored; exec without accept = DONE. Test: {1 DONE, 2 DONE after 2 retries, 3 REJECTED, 4 FAILED after 3 tries}.
+- Lesson R16: coding rotation 2 = bit-level formats + corruption tests, physics-aware tests (acceptance, resolution vs pitch/√12), and protocol state machines with idempotent retries.
+| 17 | R17.1 | front end: binary CCSDS decode in a Web Worker (DataView, CRC in JS) | hard (cycle 2) | ~4 min | 3 | tm_decoder.html (new) |
+| 17 | R17.2 | front end: offline persistence (IndexedDB) | hard | ~2 min (origin trap) | 2 | tm_decoder.html |
+| 17 | R17.3 | front end: linked brushing plot → table, UTC + Bangkok time | hard | ~2 min | 2 | tm_decoder.html |
+
+## Round 17 (19 Dec 15:55 UTC) front end cycle 2, hard — `code/tm_decoder.html`, test `code/r17_test.js` (+ `r17_make.py`), shot `out/r17_tm_decoder.png`
+**R17.1 (10 pts)** Operators get raw downlink as hex or .bin. Build an offline page that decodes CCSDS packets (APID, seq, CRC-16, gaps, duplicates, HK/science fields) without freezing the UI, and prove it matches the ground software.
+- Answer ‹V›: Web Worker built from an inline Blob (works from file://), ArrayBuffer transferred (no copy), DataView big-endian reads, table-driven CRC-16/CCITT-FALSE, per-APID 14-bit seq wrap, dedupe on (APID, seq, body). 10 kB stream (618 packets incl. 1 replay): browser = Python `pipeline_kit.ingest` exactly (2 CRC bad, 3 lost, 1 duplicate), 160 ms. Definition trap: count "packets received" including duplicates on both sides.
+**R17.2 (6 pts)** The page must keep the last decoded pass after a browser reload (no server).
+- Answer ‹V›: IndexedDB object store `runs`, put on decode, load on start → 500 rows back after reload. Trap: Chromium gives file:// an opaque origin, IndexedDB may be blocked there → serve with `python -m http.server` (or accept no persistence offline); localStorage is too small/synchronous for MBs.
+**R17.3 (6 pts)** Link the HK plot and the packet table: select a time range on the plot, table shows only that range; show UTC and Bangkok time.
+- Answer ‹V›: canvas mouse-down/up → time range via inverse x-scale → filter rows → re-render (t 10–20 s → 57 rows); double-click reset; CRC-bad/gap markers on the time axis; times printed `HH:MM:SSZ / HH:MM:SS BKK` (UTC+7, no DST in Thailand). Store and compute in UTC, convert only at display.
+- Lesson R17: browser tools must agree with the ground software on definitions (what counts as a packet, a gap, a duplicate) — test both on the same bytes.

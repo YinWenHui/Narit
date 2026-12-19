@@ -128,3 +128,17 @@ def per_from_ber(ber, packet_bytes):
 def ber_for_per(per, packet_bytes):
     """Inverse of per_from_ber: BER = 1 - (1 - PER)^(1/(8 N))."""
     return 1 - (1 - per) ** (1 / (8 * packet_bytes))
+
+
+# ---------------------------------------------------------------- bank batch 5 (2026-12-19)
+def highland(T_MeV, particle='p', x_over_X0=0.0032):
+    """Multiple-scattering angle (Highland/PDG): theta0 = 13.6 MeV/(beta c p) * z * sqrt(x/X0) * (1 + 0.038 ln(x z^2/(X0 beta^2))).
+    Valid ~1e-3 < x/X0 < 100 (11 % accuracy). X0(Si) = 9.37 cm, X0(BGO) = 1.12 cm (G)."""
+    m, z = MASS[particle]; pc = np.sqrt(T_MeV ** 2 + 2 * T_MeV * m); beta = pc / (T_MeV + m)
+    th = 13.6 / (beta * pc) * z * np.sqrt(x_over_X0) * (1 + 0.038 * np.log(x_over_X0 * z ** 2 / beta ** 2))
+    return dict(theta0_rad=float(th), theta0_deg=float(np.degrees(th)), beta=float(beta), pc_MeV=float(pc))
+
+def flux_from_counts(counts, live_fraction, G_cm2sr, dE_MeV, dt_s):
+    """Differential flux = N / (live * G * dE * dt) [/(cm2 sr s MeV)], Poisson relative error 1/sqrt(N)."""
+    f = counts / (live_fraction * G_cm2sr * dE_MeV * dt_s); r = 1 / np.sqrt(counts) if counts else np.inf
+    return dict(flux=float(f), rel_err=float(r), err=float(f * r))

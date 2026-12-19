@@ -41,3 +41,9 @@ R13.3 SSE reconnect Last-Event-ID: replay from ring vs resync (snapshot + subscr
 R15.1 label-free drift monitor PSI+KS on Am-241 peak, gain +2 % ramp → retrain trigger
 R15.2 dE-E particle ID depth-3 tree → integer FPGA rules, balanced class weight for rare alpha
 R15.3 downlink triage top-k by score at 2/5/10 % budget vs random, plus unbiased counts + random sample
+R16.1 bit-packed zero-suppressed event format (22 bit/hit) BitWriter/BitReader, XOR, resync on 0xEB90
+R16.2 straight-line track fit 4 DSSD layers + noise hits, combinatorial min chi2, acceptance bias
+R16.3 TC verification FSM: accept/exec timeouts, retry same id (dedupe), reject no-retry, late reports
+R17.1 browser CCSDS decode in Web Worker (DataView, CRC JS) == Python ingest stats incl. replay
+R17.2 IndexedDB persistence across reload (file:// opaque-origin trap)
+R17.3 linked brushing plot→table, UTC + Bangkok display

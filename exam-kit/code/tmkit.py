@@ -753,3 +753,28 @@ def n_of_m_fa_prob(p, n, m):
     """Per-sample false-alarm prob of an n-of-m filter given single-sample prob p (independent): P[Bin(m,p) >= n]."""
     from scipy.stats import binom
     return float(binom.sf(n - 1, m, p))
+
+
+# ---------------------------------------------------------------- track fit (drill R16.2)
+def fit_track(x, y, z, sx=0.115, sy=0.115):
+    """Straight line x = ax + bx z, y = ay + by z through >= 3 layer points (cm). Weighted LSQ.
+    sx default = 0.4 cm pitch / sqrt(12). Returns dict(ax,bx,ay,by,zenith_deg,chi2,ndf)."""
+    x, y, z = map(lambda v: np.asarray(v, float), (x, y, z)); A = np.column_stack([np.ones_like(z), z])
+    (ax, bx), *_ = np.linalg.lstsq(A, x, rcond=None); (ay, by), *_ = np.linalg.lstsq(A, y, rcond=None)
+    chi2 = float((((x - ax - bx * z) / sx) ** 2).sum() + (((y - ay - by * z) / sy) ** 2).sum())
+    return dict(ax=ax, bx=bx, ay=ay, by=by, zenith_deg=float(np.degrees(np.arctan(np.hypot(bx, by)))),
+                chi2=chi2, ndf=2 * len(z) - 4)
+
+def best_track(layer_hits, z_by_layer, max_comb=4096, **kw):
+    """layer_hits: {layer: [(x,y), ...]} (noise/delta hits -> several per layer). Try every combination of one hit
+    per layer (itertools.product, capped), keep min chi2/ndf. Needs >= 3 layers. Returns (fit, chosen hits)."""
+    import itertools
+    layers = [l for l in sorted(layer_hits) if layer_hits[l]]
+    if len(layers) < 3: return None, None
+    best = (np.inf, None, None)
+    for k, combo in enumerate(itertools.product(*(layer_hits[l] for l in layers))):
+        if k >= max_comb: break
+        f = fit_track([c[0] for c in combo], [c[1] for c in combo], [z_by_layer[l] for l in layers], **kw)
+        s = f['chi2'] / max(f['ndf'], 1)
+        if s < best[0]: best = (s, f, combo)
+    return best[1], best[2]
