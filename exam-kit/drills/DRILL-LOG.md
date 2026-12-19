@@ -576,3 +576,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R47.3 (10 pts)** An onboard baseline tracker y += α(x − y) with α = 0.001 in Q15 never reaches the new baseline. Why, fix.
 - Answer ‹V›: α_Q15 = 33; naive Q15 state truncates α(x−y) to 0 when |x−y| < 2¹⁵/33 ≈ 992 LSB → stuck at 8 instead of 1000 (dead band). Fix: 32-bit accumulator with 15 extra fraction bits + rounding (+ saturation) → 1000, same as float. Check every fixed-point filter for dead band / limit cycles with a step test.
 - Lesson R47: cycle-5 coding = standard bit-level algorithms verified against known vectors, entropy coding vs generic compressors, and fixed-point numerics traps.
+
+## Round 48 (stream A, 19 Dec 20:40 UTC) — telemetry plotting + anomaly, cycle 5 (harder) — solver `code/r48.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 48 | R48.1 | thermal time constant drift, online RLS | harder (cycle 5) | ~3 min | 4 | tmkit.rls_arx1 (new) |
+| 48 | R48.2 | chattering alarm near limit | harder | ~2 min | 3 | tmkit.alarm_hysteresis (new) |
+| 48 | R48.3 | orbit mean with phase-correlated gaps | harder | ~1 min | 2 | tmkit.phase_weighted_mean (new) |
+
+- R48.1: y[k]=a·y[k−1]+b·u[k−1]+c by RLS (λ=0.9995 ≈ 2000 samples memory); τ=−dt/ln a: 89.9 → 129.9 s, flagged day 20.15; gain b/(1−a)=2.00 C/W. Temperature stays −10..0 C → limit checks never see it. Needs excitation (heater cycling); in steady state RLS can't identify τ.
+- R48.2: noise σ 0.08 around 9.8 with limit 10 → 36 alarms/h (ISA-18.2 style target ~ ≤1 per 10 min per operator ‹U›). Deadband alone barely helps (signal crosses back below 9.8 constantly); on-delay 10 s removes noise crossings, 10-min real excursion still alarmed.
+- R48.3: occultation/cold-phase gaps bias the plain mean by +3.5 C. Mean of per-phase-bin means = 5.02. Show bin coverage next to the plot.
+- Synthetic ‹U›. Plots not kept (Mac/GitHub space).
+| 49 | R49.1 | signals: optimal filter in coloured noise | harder (cycle 5) | ~3 min | 4 | pulse_kit.optimal_filter (new) |
+| 49 | R49.2 | signals: look-elsewhere effect | harder (cycle 5) | ~2 min | 3 | pulse_kit.line_search_lrt (new) |
+| 49 | R49.3 | signals: strip crosstalk correction | harder (cycle 5) | ~2 min | 3 | pulse_kit.crosstalk_matrix (new) |
+
+## Round 49 (19 Dec 20:47 UTC, stream B) detector signals cycle 5 — solver `code/r49.py`
+**R49.1 (10 pts)** Pulses sit on 1/f + white noise. Get the best amplitude resolution.
+- Answer ‹V›: optimal filter in frequency domain A = Σ S*X/J / Σ|S|²/J with noise PSD J averaged from 400 pulse-free traces: 10.01, 7.0 % resolution; max − baseline 11.35 (biased +13 %: picks noise peaks), 9.8 %; window average 10.04, 16.4 %. Needs: stable template, known arrival time (or fit time too), pile-up-free traces for J.
+**R49.2 (8 pts)** A 2-bin excess appears in a 200-bin low-count spectrum (b = 5/bin). How significant is it?
+- Answer ‹V›: Poisson LRT q = 2[n ln(n/b) − (n − b)] scanned over all positions: local Z = 4.65 (p 1.6e-6) at bin 120; 2000 background-only toys of the max q → global p ≈ 0.001 (2/2000) → Z ≈ 3.3, trials factor ~300. Report both; claim only with global Z (or a pre-defined position). More toys for small p.
+**R49.3 (8 pts)** Neighbouring DSSD strips pick up 4 % (and 1 % next-next) crosstalk, creating ghost hits. Measure and remove it.
+- Answer ‹V›: from single-strip events, column i of C = median(measured / measured[i]) → max error 0.0002; correct with solve(C, measured): [1, 13, 65, 1525, 664, 36, 6, 3] → [1, −2, −1, 1501, 604, −4, 0, 3]; ghosts above 6 ADC: 3 → 0. Do it before clustering/charge-sharing position.
+- Lesson R49: cycle-5 signals = use the measured noise spectrum, honest significance (look-elsewhere), and calibrate the electronics matrix before physics.
