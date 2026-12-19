@@ -214,3 +214,32 @@ def crosstalk_matrix(single_strip_events, n):
         ev = np.array([m for (k, m) in single_strip_events if k == i])
         if len(ev): C[:, i] = np.median(ev / ev[:, [i]], 0)
     return C
+
+
+# ---- R59: eta position in DSSD, energy-resolution budget, dead-layer from angle scan ----
+def eta_calibrate(eta_samples):
+    """For uniform illumination, x(eta) = CDF of eta (in pitch units). Returns callable x(eta) in [0,1]."""
+    e = np.sort(np.asarray(eta_samples)); c = np.linspace(0, 1, len(e))
+    return lambda eta: np.interp(eta, e, c)
+
+
+def resolution_budget(E_keV, fwhm_keV, w_eV=3.62, F_guess=0.12, fix_F=None):
+    """Fit FWHM^2 = 2.355^2 (F*w*E + noise^2 + (c*E)^2) [keV units]. Returns dict(F, noise_keV, c, model).
+    Fano and noise are degenerate-ish with few lines: fix F (Si ~0.115) when lines are few."""
+    from scipy.optimize import least_squares
+    E = np.asarray(E_keV, float); y = (np.asarray(fwhm_keV) / 2.355) ** 2; w = w_eV / 1e3
+    def model(p, E):
+        F = fix_F if fix_F is not None else p[0]
+        return F * w * E + p[1] ** 2 + (p[2] * E) ** 2
+    def res(p): return (model(p, E) - y) / y
+    r = least_squares(res, [F_guess, 5.0, 1e-3], bounds=([0, 0, 0], [1, 100, 0.1]))
+    F = fix_F if fix_F is not None else r.x[0]
+    return dict(F=F, noise_keV=r.x[1], c=r.x[2],
+                fwhm=lambda En: 2.355 * np.sqrt(model(r.x, np.asarray(En, float))))
+
+
+def dead_layer_fit(theta_deg, E_meas, dEdx_keV_um):
+    """E_meas = E0 - dEdx * t / cos(theta). Linear fit in sec(theta). Returns (E0, t_um, slope)."""
+    s = 1 / np.cos(np.radians(theta_deg)); A = np.c_[np.ones_like(s), -s]
+    (E0, k), *_ = np.linalg.lstsq(A, np.asarray(E_meas, float), rcond=None)
+    return E0, k / dEdx_keV_um, k

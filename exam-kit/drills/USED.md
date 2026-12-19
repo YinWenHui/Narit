@@ -167,3 +167,9 @@ R56.3 3 correlated thermistors: single-column permutation splits importance (eac
 R58.1 gappy count rate (occultation gaps): Lomb-Scargle finds 27.03 mHz wheel coupling, FAP ~0; side peaks ±0.14 mHz = orbit-gap aliases
 R58.2 matrix-profile discord (z-norm, m=100) finds wrong-shape HV ramp at 5183 (inj 5200), distance 12.4 vs median 2.1; amplitude limit 0 hits
 R58.3 fan chart (1-99 % per phase from 30 orbits): normal orbit 4 % outside, eclipse 3.6 min late 72 % outside; min/max limits blind
+R57.1 Reed-Solomon RS(255,223) GF(2^8) poly 0x187, g roots α^(11(112+i)): encode + syndromes (detect), 14.3 % overhead
+R57.2 calibration valid at event time for 1 M events: combined-key searchsorted 72 ms vs loop ~4 s
+R57.3 hypothesis property tests on codecs: random round-trip OK, boundary nhit 256 overflows, Rice unary blow-up
+R59.1 DSSD charge sharing: eta = R/(L+R), CDF-calibrated x(eta) 3.6 um RMS vs centroid 15.6 vs binary 28.9 (pitch 100 um)
+R59.2 Si FWHM budget F·w·E + noise² + (cE)²: from ≤1.3 MeV lines F collapses to 0 and c unidentified; fix F=0.115 + alpha line → c ok, noise dominates
+R59.3 dead layer from alpha angle scan: E = E0 − dEdx·t·sec θ → t 0.49 um (true 0.50), loss 69 keV at 0°, 137 keV at 60°

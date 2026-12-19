@@ -693,3 +693,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R58.2: matrix profile = distance of each window to its nearest other window (z-normalised); the max (discord) is the most unusual shape. Found 5183 (window overlaps 5200–5260). Amplitude limits never hit. O(n²): stumpy/MASS for long series.
 - R58.3: same min/max, different timing → limit checks blind; per-phase 1–99 % envelope from 30 reference orbits (fan chart) flags 72 % of bins. Plot median + band, overlay current orbit.
 - Synthetic ‹U›.
+| 57 | R57.1 | coding: Reed-Solomon encode + syndromes | harder (cycle 6) | ~3 min | 4 | onboard_kit gf_mul/rs_generator/rs_encode/rs_syndromes (new) |
+| 57 | R57.2 | coding: vectorised calib lookup 1 M events | harder (cycle 6) | ~2 min | 3 | onboard_kit.calib_lookup_vec (new) |
+| 57 | R57.3 | coding: property-based tests (hypothesis) | harder (cycle 6) | ~10 min (2 timeouts) | 4 | test only |
+
+## Round 57 (19 Dec 21:43 UTC, stream B) coding cycle 6 — solver `code/r57.py`
+**R57.1 (10 pts)** Add Reed-Solomon protection to the downlink frame (RS(255,223) as in CCSDS). Encode and detect errors.
+- Answer ‹V› (conventional basis; CCSDS dual-basis not done ‹U›): GF(2⁸) with primitive poly x⁸+x⁷+x²+x+1 (0x187), generator roots α^(11·(112+i)), i = 0..31; systematic encode = remainder of msg·x³² / g(x) → 255 B (223 + 32), overhead 14.3 %, corrects up to 16 byte errors. Syndromes all 0 for a valid codeword, 32/32 non-zero after one byte error. Decoding = Berlekamp-Massey + Chien search + Forney; interleave depth I spreads burst errors.
+**R57.2 (8 pts)** Apply the calibration valid at each event's time (per strip, 5 versions) to 1 M events fast.
+- Answer ‹V›: combined sort key strip·10¹² + t0, `searchsorted(..., 'right') − 1`, check same strip → 72 ms for 1 M events vs per-event boolean-mask loop ≈ 4 s (×58); identical on 2000 samples; 5118 events before the first calibration → NaN (flag, don't guess). Same idea as SQL as-of join (R33.2).
+**R57.3 (10 pts)** Prove the event codec (R16.1) and Rice coder (R47.2) are correct.
+- Answer ‹V›: hypothesis property "decode(encode(x)) == x": 150 random event lists and 100 residual lists pass; but random search rarely reaches limits → add explicit boundary tests: nhit 255 OK, 256 → AssertionError (8-bit nhit field: split events or 16-bit field); one 2²² residual in a Rice block costs 756 bits (unary blow-up) → add an escape (raw) code. **Process issue**: first hypothesis runs with 300-hit lists and ±2⁴⁰ residuals timed out (big-int bit writer + shrinking) → keep generated sizes small and test limits explicitly.
+- Lesson R57: cycle-6 coding = standard FEC maths, vectorised lookups instead of loops, and tests that cover limits (properties + boundaries).
+
+## Round 59 (stream A, 19 Dec 21:57 UTC) — detector signals + peak fitting, cycle 6 (harder) — solver `code/r59.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 59 | R59.1 | DSSD charge-sharing position (eta) | harder (cycle 6) | ~2 min | 3 | pulse_kit.eta_calibrate (new) |
+| 59 | R59.2 | energy-resolution budget, extrapolate | harder | ~3 min (1 conclusion fix) | 4 | pulse_kit.resolution_budget (new) |
+| 59 | R59.3 | entrance dead layer from angle scan | harder | ~1 min | 2 | pulse_kit.dead_layer_fit (new) |
+
+- R59.1: η is S-shaped when the charge cloud is small vs pitch → centroid biased toward strip centres (15.6 µm). With uniform illumination x(η) = CDF(η) → 3.6 µm. Binary = pitch/√12 = 28.9 µm.
+- R59.2: FWHM² = 2.355²(F·w·E + σ_noise² + (cE)²), w = 3.62 eV, Si F ≈ 0.115. Three lines ≤ 1.3 MeV: F free → 0, c → 0 (degenerate, under-predicts 5.5 MeV). Fix F, add the alpha line → c = 4.9e-4, pred 15.8 vs 15.5 keV. First conclusion printed "c·E dominant" without computing it → corrected: noise dominates (14.1 keV) for this example. ‹U› numbers.
+- R59.3: path in dead layer ∝ 1/cos θ → linear in sec θ; slope/dE/dx = 0.49 µm. Correct alpha energies for angle-dependent loss before calibration.
