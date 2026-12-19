@@ -909,3 +909,45 @@ def noise_ratio(x, w, n_train):
     mad = d.abs().rolling(w, center=True, min_periods=w // 2).median() * 1.4826 / np.sqrt(2)
     base = np.median(np.abs(d[1:n_train])) * 1.4826 / np.sqrt(2)
     return (mad / base).to_numpy()
+
+
+# ---- R48: online thermal time constant (RLS), alarm hysteresis/delay, gap-unbiased orbit mean ----
+def rls_arx1(y, u, lam=0.999, dt=1.0, p0=1e3):
+    """Recursive least squares on y[k] = a*y[k-1] + b*u[k-1] + c (first-order thermal model).
+    Returns arrays a, tau = -dt/ln(a), gain = b/(1-a). lam = forgetting factor (memory ~ 1/(1-lam) samples)."""
+    th = np.array([0.9, 0.0, 0.0]); P = np.eye(3) * p0
+    A = np.full(len(y), np.nan); B = np.full(len(y), np.nan)
+    for k in range(1, len(y)):
+        if np.isnan(y[k]) or np.isnan(y[k - 1]): continue
+        phi = np.array([y[k - 1], u[k - 1], 1.0])
+        K = P @ phi / (lam + phi @ P @ phi)
+        th = th + K * (y[k] - phi @ th); P = (P - np.outer(K, phi) @ P) / lam
+        A[k], B[k] = th[0], th[1]
+    with np.errstate(invalid='ignore', divide='ignore'):
+        tau = -dt / np.log(A); gain = B / (1 - A)
+    return A, tau, gain
+
+
+def alarm_hysteresis(x, hi, deadband=0.0, on_delay=1, off_delay=1):
+    """Alarm state with deadband (clear below hi-deadband) and on/off delay timers (samples).
+    Returns (state bool array, n_activations)."""
+    st = np.zeros(len(x), bool); on = False; c_on = c_off = 0; n = 0
+    for i, v in enumerate(x):
+        if not on:
+            c_on = c_on + 1 if v > hi else 0
+            if c_on >= on_delay: on = True; n += 1; c_off = 0
+        else:
+            c_off = c_off + 1 if v < hi - deadband else 0
+            if c_off >= off_delay: on = False; c_on = 0
+        st[i] = on
+    return st, n
+
+
+def phase_weighted_mean(t, x, period, nbins=36):
+    """Orbit mean robust to phase-correlated gaps: mean of per-phase-bin means
+    (each orbit phase gets equal weight). Returns (unbiased_mean, naive_mean, coverage per bin)."""
+    t = np.asarray(t, float); x = np.asarray(x, float); ok = ~np.isnan(x)
+    b = ((t[ok] % period) / period * nbins).astype(int)
+    s = np.bincount(b, x[ok], nbins); n = np.bincount(b, minlength=nbins)
+    m = n > 0
+    return float((s[m] / n[m]).mean()), float(x[ok].mean()), n / max(n.max(), 1)

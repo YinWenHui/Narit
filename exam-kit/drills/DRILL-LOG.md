@@ -564,3 +564,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R46.1: threshold p > C_fp/(C_fp+C_fn) is only optimal on CALIBRATED probabilities. Naive Bayes on correlated features ECE 0.035 → isotonic 0.003; p>0.5 cost 1.61/window vs Bayes 0.0196 → 0.49 (empirical best 0.019 = theory).
 - R46.2: event-level fingerprint (spectral index, peak energy) shared by 50 windows: random KFold 0.99, GroupKFold by event 0.51 = chance. Split by event (or by time with a gap), never by window. First version's fingerprint was too weak (0.72) → 2 features, less noise.
 - R46.3: hard-label distillation was worse than training on 400 labels at F1 (teacher predicts 0 almost everywhere, rare class) → regress the teacher's probability (soft) on 50 k unlabelled windows: PR-AUC 0.37 vs 0.16 (400 labels), 32 leaves → LUT / tree_to_rules. Synthetic ‹U›.
+| 47 | R47.1 | coding: CCSDS randomizer LFSR | harder (cycle 5) | ~2 min | 3 | onboard_kit.ccsds_pn (new) |
+| 47 | R47.2 | coding: adaptive Rice compression | harder (cycle 5) | ~3 min | 4 | onboard_kit.rice_encode/rice_decode (new) |
+| 47 | R47.3 | coding: Q15 fixed-point IIR | harder (cycle 5) | ~2 min | 3 | onboard_kit.q15_iir_lowpass/q15_iir_naive (new) |
+
+## Round 47 (19 Dec 20:33 UTC, stream B) coding cycle 5 — solver `code/r47.py`
+**R47.1 (8 pts)** Implement the CCSDS TM pseudo-randomizer and explain why the downlink uses it.
+- Answer ‹V›: Fibonacci LFSR h(x) = x⁸+x⁷+x⁵+x³+1, seed all ones, output MSB-first → ff 48 0e c0 9a 0d 70 bc… (matches CCSDS 131.0), period 255 bytes; XOR after the ASM both ways (derandomized == original). Why: long runs of 0/1 (an all-zero frame = 2048-bit run) break the receiver's bit synchroniser; randomized → max run 7 bits.
+**R47.2 (10 pts)** Compress 12-bit HK samples losslessly for a tight link. Compare with zlib.
+- Answer ‹V›: predictor = delta from previous sample, zig-zag map signed → unsigned, adaptive Rice per 16-sample block (4-bit k + unary quotient + k-bit remainder) → 16 047 bits = 3.92 bit/sample, ×4.08 vs 16-bit raw; zlib on raw ×1.82, zlib on deltas ×3.05; decode exact. Rice is tiny, streaming, error-contained per packet (CCSDS 121.0 family).
+**R47.3 (10 pts)** An onboard baseline tracker y += α(x − y) with α = 0.001 in Q15 never reaches the new baseline. Why, fix.
+- Answer ‹V›: α_Q15 = 33; naive Q15 state truncates α(x−y) to 0 when |x−y| < 2¹⁵/33 ≈ 992 LSB → stuck at 8 instead of 1000 (dead band). Fix: 32-bit accumulator with 15 extra fraction bits + rounding (+ saturation) → 1000, same as float. Check every fixed-point filter for dead band / limit cycles with a step test.
+- Lesson R47: cycle-5 coding = standard bit-level algorithms verified against known vectors, entropy coding vs generic compressors, and fixed-point numerics traps.
+
+## Round 48 (stream A, 19 Dec 20:40 UTC) — telemetry plotting + anomaly, cycle 5 (harder) — solver `code/r48.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 48 | R48.1 | thermal time constant drift, online RLS | harder (cycle 5) | ~3 min | 4 | tmkit.rls_arx1 (new) |
+| 48 | R48.2 | chattering alarm near limit | harder | ~2 min | 3 | tmkit.alarm_hysteresis (new) |
+| 48 | R48.3 | orbit mean with phase-correlated gaps | harder | ~1 min | 2 | tmkit.phase_weighted_mean (new) |
+
+- R48.1: y[k]=a·y[k−1]+b·u[k−1]+c by RLS (λ=0.9995 ≈ 2000 samples memory); τ=−dt/ln a: 89.9 → 129.9 s, flagged day 20.15; gain b/(1−a)=2.00 C/W. Temperature stays −10..0 C → limit checks never see it. Needs excitation (heater cycling); in steady state RLS can't identify τ.
+- R48.2: noise σ 0.08 around 9.8 with limit 10 → 36 alarms/h (ISA-18.2 style target ~ ≤1 per 10 min per operator ‹U›). Deadband alone barely helps (signal crosses back below 9.8 constantly); on-delay 10 s removes noise crossings, 10-min real excursion still alarmed.
+- R48.3: occultation/cold-phase gaps bias the plain mean by +3.5 C. Mean of per-phase-bin means = 5.02. Show bin coverage next to the plot.
+- Synthetic ‹U›. Plots not kept (Mac/GitHub space).

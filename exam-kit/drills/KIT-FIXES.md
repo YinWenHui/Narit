@@ -50,3 +50,5 @@
 | 44 | code/stream_kit.py | ADDED SingleFlightCache (SWR), Broadcaster (bounded fan-out + RESYNC), lease job queue | r44.py asserts |
 - R45 (19 Dec 20:28 UTC): fe_kit.js timeTicks (zone-aligned), TileCache (LRU byte budget + prefetch). Tested by drills/code/r45_test.js.
 | 46 | code/ai_edge_kit.py | ADDED ece, cost_threshold, expected_cost, distill (soft) | r46.py asserts |
+- R47 (19 Dec 20:42 UTC): onboard_kit ccsds_pn, rice_encode/rice_decode, q15_iir_lowpass/q15_iir_naive. Tested by drills/code/r47.py.
+| 48 | code/tmkit.py | ADDED rls_arx1, alarm_hysteresis, phase_weighted_mean | r48.py asserts |
