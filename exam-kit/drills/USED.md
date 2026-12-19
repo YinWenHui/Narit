@@ -170,3 +170,9 @@ R58.3 fan chart (1-99 % per phase from 30 orbits): normal orbit 4 % outside, ecl
 R57.1 Reed-Solomon RS(255,223) GF(2^8) poly 0x187, g roots α^(11(112+i)): encode + syndromes (detect), 14.3 % overhead
 R57.2 calibration valid at event time for 1 M events: combined-key searchsorted 72 ms vs loop ~4 s
 R57.3 hypothesis property tests on codecs: random round-trip OK, boundary nhit 256 overflows, Rice unary blow-up
+R59.1 DSSD charge sharing: eta = R/(L+R), CDF-calibrated x(eta) 3.6 um RMS vs centroid 15.6 vs binary 28.9 (pitch 100 um)
+R59.2 Si FWHM budget F·w·E + noise² + (cE)²: from ≤1.3 MeV lines F collapses to 0 and c unidentified; fix F=0.115 + alpha line → c ok, noise dominates
+R59.3 dead layer from alpha angle scan: E = E0 − dEdx·t·sec θ → t 0.49 um (true 0.50), loss 69 keV at 0°, 137 keV at 60°
+R60.1 VC demux: per-VC 8-bit frame counters (global check gives 70k false gaps), idle VC63 dropped, dups
+R60.2 reprocess 1 year L0 with new decoder: measured 442 k pkt/s single process → 1.2 min/yr (+SEP ×100 2 weeks 6 min)
+R60.3 data contract on load: staging → hk or reject with ALL reasons in one SQL (apid, time, null/NaN, physical, duplicate)
