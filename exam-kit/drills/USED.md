@@ -204,3 +204,9 @@ R69.3 weak line on curved bkg (low stats): const bkg rejected (χ²/ndf 2.7, μ 
 R70.1 COP-1 FARM: lost frame -> discard-ahead + retransmit flag, go-back-N accepted; dup behind > NW (=W/2) or stale N(S) -> LOCKOUT, needs Unlock/Set V(R)
 R70.2 two-station merge across 14-bit seq wrap in SQL: unwrap via OBT, ROW_NUMBER best copy, LAG gap report 15/15; naive DISTINCT(apid,seq) aliases
 R70.3 nondeterministic L1 checksum from worker-count-dependent float sum order; math.fsum / integer counts -> bit-identical
+R71.1 attitude at 1 Hz events from 8-s quaternion packets during 1°/s slew: q/−q sign flips → 30.7° error; sign-fixed linear 0.0006°, slerp ~0
+R71.2 Moon inside Earth magnetotail: tail half-width 20/30/40 R_E → 3.2/4.9/6.8 days per lunation around full Moon ‹U›
+R71.3 star tracker in LLO: Moon (63.7° + 25°) never limits; Sun sweeps orbit plane → 19 % blind at β 0 unless tilted ≥ 45° toward anti-Sun orbit normal (flip with β sign)
+R72.1 fault tree "no data >24 h" with minimal cut sets: beta=0.1 common cause on server pair 1.0e-3 vs independent 8.1e-5 (x12), P(top) x1.9
+R72.2 CTMC active/standby with failover coverage: c=0.95 + 4 h manual = 50 min/yr vs c=1 1.8 min/yr; single server 972 min/yr
+R72.3 BKK/PEK partition 6 h at 1 ev/s: LWW register loses 10746/21600, G-counter CRDT exact; ordered data -> single writer per APID
