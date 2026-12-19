@@ -428,7 +428,7 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 | 35 | R35.2 | front end: virtualised 1 M-row table | harder (cycle 4) | ~1 min | 2 | fe_kit.js visibleRows (new) |
 | 35 | R35.3 | front end: colour-blind palette check | harder (cycle 4) | ~2 min | 3 | fe_kit.js toLab/minDeltaE (new) |
 
-## Round 35 (19 Dec 19:09 UTC, stream B) front end cycle 4 — , test  (node)
+## Round 35 (19 Dec 19:09 UTC, stream B) front end cycle 4 — `code/fe_kit.js`, test `code/r35_test.js` (node)
 **R35.1 (12 pts)** Show where MATCH particles come from (instrument frame) on a live map. The raw count map is brightest at the centre even for an isotropic sky. Fix it.
 - Answer ‹V›: equal-area Lambert azimuthal bins (no polar distortion), exposure (acceptance × time) per cell by Monte Carlo, flux = counts/exposure with Poisson error, hide cells with < 100 counts or no exposure. Test (32×32 grid, 25° FOV, toy acceptance): raw counts vary x96 across cells with >100 counts (acceptance), exposure-corrected flux: 65 cells, mean 0.502, chi2/cell 0.84 (≈1 = flat). Without exposure correction every map shows the acceptance, not the sky. For the 1 ev/s quiet rate, integrate hours–days per map.
 **R35.2 (6 pts)** The event table must scroll through 1 M events without freezing the browser.
