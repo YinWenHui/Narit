@@ -840,3 +840,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R73.1: FTS5 external-content table + trigger; porter stemming matches ramping/stopped from "ramp AND stop"; bm25 ranking; 10× faster than double LIKE scan and finds what a phrase LIKE misses.
 - R73.2: check overlap then insert = race. Autocommit (typical app code / PostgreSQL READ COMMITTED) → both bookings stored. SQLite single-writer: DEFERRED fails one at lock upgrade (SQLITE_BUSY → app must retry), IMMEDIATE serialises cleanly. PostgreSQL: EXCLUDE USING gist (tstzrange &&) or SERIALIZABLE + retry. First version had no autocommit case so the anomaly never showed → added it.
 - R73.3: per-channel cadences make a wide table mostly NULL (31 % filled) and need ALTER TABLE per new channel; long table with PRIMARY KEY(ch, t) WITHOUT ROWID is faster for one-channel plots. Wide (or pivot view) for fixed-rate packets decoded together. TSDBs store long internally.
+
+## R74 (stream B) back end cycle 8, harder
+- R74.1 retry amplification: 4^3 = 64 DB calls per user request when the DB is dead. Retrying at one layer with a 10 % token budget keeps it about 1x. At a 10 % failure rate, layered retries are harmless (1.1x): storms come from full outages.
+- R74.2 hash ring: mod-N 4->5 moves 80 % of keys (cold-cache stampede); a ring with 200 vnodes moves ~23 % with load max/mean 1.15; 1 vnode gives 2.84 imbalance.
+- R74.3 AIMD concurrency limit: the first assert (p99 < half of fixed) FAILED. The sawtooth +1/tick overshoot plus 1-tick reaction keeps the AIMD p99 at about 1.5 s; p50 drops 1.5 s -> 0.39 s. Halving (x0.5) beats a gentle x0.9. For p99, use gradient/Vegas-style limits or queue-time-based shedding.
+
+## Round 75 (stream A, 19 Dec 23:49 UTC) — front end, cycle 8 (harder) — test `code/r75_test.js` (node)
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 75 | R75.1 | shareable deep link to a dashboard view | harder (cycle 8) | ~2 min | 3 | fe_kit.encodeView/decodeView (new) |
+| 75 | R75.2 | undo/redo for operator edits | harder | ~2 min | 3 | fe_kit.History (new) |
+| 75 | R75.3 | late packets in a live plot | harder | ~2 min | 3 | fe_kit.SortedSeries (new) |
+
+- R75.1: state → URLSearchParams in location.hash (no server round-trip, shareable in handover notes). Version field; validate on decode: whitelist channel names (no HTML injection), t1 > t0, enum mode; fall back to defaults and show warnings.
+- R75.2: each command stores key/before/after; consecutive edits of same key within 500 ms merge (slider drag = 1 undo step, original before kept); new command clears redo; history capped.
+- R75.3: data from the second station arrives up to 5 min late → appending breaks the line plot. Fast path append, else binary search + copyWithin; return dirty index → redraw only from there. 11 ms for 200 k inserts vs re-sorting.

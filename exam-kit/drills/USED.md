@@ -213,3 +213,9 @@ R72.3 BKK/PEK partition 6 h at 1 ev/s: LWW register loses 10746/21600, G-counter
 R73.1 operator logbook 200k entries: FTS5 porter "ramp AND stop" finds "ramping … stopped" in 3 ms (bm25) vs LIKE 32 ms; phrase LIKE misses
 R73.2 write skew booking overlapping CAL mode: autocommit check-then-insert → 2 overlapping rows; DEFERRED → BUSY on upgrade, 1 row; IMMEDIATE → 1 row clean
 R73.3 300 HK channels at mixed cadence: wide table 31 % filled (NULLs), long/EAV with PK(ch,t) one-channel query 0.009 vs 0.12 ms, no DDL per channel
+R74.1 retry storm 3 layers x 3 retries: dead DB gets 64x; single-layer retry + 10 % token retry budget ~1.0x; rules (one layer, jitter, deadline)
+R74.2 consistent hashing 4->5 workers: mod-N moves 80 % keys, ring 200 vnodes ~23 % moved & max/mean 1.15; 1 vnode imbalance 2.84
+R74.3 DB 4x slowdown: fixed limit 100 p50 1.5 s vs AIMD (halve) p50 0.39 s with 73 % fast 503; p99 still 1.46 s (overshoot + 1-tick lag)
+R75.1 shareable view link in URL hash (versioned, 61 chars), round-trip exact; malicious/old link → whitelist channels, defaults + warnings
+R75.2 undo/redo command pattern: 20 slider events merged into 1 step (keeps original before), bounded history, redo cleared on new edit
+R75.3 live plot with 2 % late packets: binary-search insert into typed arrays 11 ms/200k + dirty index vs re-sort ≈ 3.8 s
