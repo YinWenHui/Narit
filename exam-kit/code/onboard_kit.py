@@ -80,3 +80,57 @@ def trigger_fast(top, bot, bgo, win=4, dead=80):
         if k < free_at or oldest[k] <= cleared: continue          # dead, or a gate pulse already used/cleared
         out.append(k); free_at = k + dead + 1; cleared = k
     return np.array(out, int)
+
+
+# ---------------------------------------------------------------- drill R37 helpers
+def tmr_vote(a, b, c):
+    """Bitwise majority of three copies (ints or numpy uint arrays): (a&b)|(a&c)|(b&c)."""
+    return (a & b) | (a & c) | (b & c)
+
+def tmr_fail_prob(n_bits, seu_per_bit_day, scrub_s, days):
+    """P(at least one uncorrectable word bit) when two of three copies of the SAME bit flip within one scrub
+    interval. Per bit per interval p = rate*T; P2 ~ 3 p^2. Over the mission: 1 - (1 - 3p^2)^(n_bits*intervals)."""
+    p = seu_per_bit_day * scrub_s / 86400; k = days * 86400 / scrub_s
+    return 1 - np.exp(n_bits * k * np.log1p(-3 * p * p))
+
+def tmr_mc(n_bits, seu_per_bit_day, scrub_s, days, seed=0):
+    """Monte Carlo: Poisson flips per copy per interval, uncorrectable if same bit flipped in >= 2 copies."""
+    rng = np.random.default_rng(seed); lam = 3 * n_bits * seu_per_bit_day * scrub_s / 86400
+    k = int(days * 86400 / scrub_s); fails = 0
+    nflips = rng.poisson(lam, k)
+    for nf in nflips[nflips >= 2]:
+        bits = rng.integers(0, n_bits, nf); copies = rng.integers(0, 3, nf)
+        seen = {}
+        for b, c in zip(bits, copies): seen.setdefault(b, set()).add(c)
+        fails += any(len(s) >= 2 for s in seen.values())
+    return fails, k
+
+def plan_modes(requests):
+    """Mode timeline from requests (t0, t1, mode, prio): at any time the highest-priority active request wins;
+    ties -> earliest start. Sweep line over start/end points with a heap. Returns merged [(t0, t1, mode)]."""
+    import heapq
+    pts = sorted({t for r in requests for t in r[:2]}); out = []
+    for a, b in zip(pts[:-1], pts[1:]):
+        act = [r for r in requests if r[0] <= a and r[1] >= b]
+        if not act: continue
+        m = min(act, key=lambda r: (-r[3], r[0]))[2]
+        if out and out[-1][2] == m and out[-1][1] == a: out[-1] = (out[-1][0], b, m)
+        else: out.append((a, b, m))
+    return out
+
+class CountMinTopK:
+    """Fixed-memory heavy hitters (hot strips / noisy channels) for a stream: Count-Min sketch (width w, depth d)
+    + candidate dict of size k. Estimates overcount by <= e*N/w with prob 1 - exp(-d)."""
+    def __init__(self, w=256, d=4, k=10, seed=0):
+        rng = np.random.default_rng(seed); self.w, self.k = w, k
+        self.a = rng.integers(1, 2**31 - 1, d); self.b = rng.integers(0, 2**31 - 1, d); self.T = np.zeros((d, w), np.int64)
+        self.top = {}; self.n = 0
+    def _h(self, x): return ((self.a * x + self.b) % 2147483647) % self.w
+    def add(self, x):
+        h = self._h(x); r = np.arange(len(h)); self.T[r, h] += 1; self.n += 1
+        est = int(self.T[r, h].min())
+        if x in self.top or len(self.top) < self.k: self.top[x] = est
+        else:
+            mn = min(self.top, key=self.top.get)
+            if est > self.top[mn]: del self.top[mn]; self.top[x] = est
+    def items(self): return sorted(self.top.items(), key=lambda kv: -kv[1])
