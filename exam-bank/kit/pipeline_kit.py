@@ -317,3 +317,32 @@ def frames_to_packets(frames, keep_idle=False):
             if parse_header(p)['apid'] == IDLE_APID and not keep_idle: st['idle'] += 1; continue
             out.append(p)
     return out, st
+
+
+# ---------------------------------------------------------------- bank batch 5 (2026-12-19): bit fields, TC, routing
+def unpack_bits(data: bytes, widths):
+    """MSB-first bit-field unpacking (packed HK words, e.g. three 12-bit ADC values in 36 bits)."""
+    v = int.from_bytes(data, 'big'); total = len(data) * 8; out = []; pos = total
+    for w in widths: pos -= w; out.append((v >> pos) & ((1 << w) - 1))
+    return out
+
+def pack_bits(values, widths):
+    """Inverse of unpack_bits; pads to whole bytes at the end (LSB side)."""
+    v = 0; n = 0
+    for x, w in zip(values, widths): v = (v << w) | (x & ((1 << w) - 1)); n += w
+    pad = (-n) % 8; return (v << pad).to_bytes((n + pad) // 8, 'big')
+
+def tc_status(tc_seqs, reports):
+    """Match telecommands (by seq count) with verification reports [(seq, 'ACC'|'REJ'|'DONE'|'FAIL')]
+    (PUS service 1 style: acceptance then completion). Result per TC: DONE, FAILED, REJECTED, ACCEPTED_PENDING, NO_ACK."""
+    rank = {'ACC': 1, 'DONE': 3, 'REJ': 4, 'FAIL': 4}; name = {'ACC': 'ACCEPTED_PENDING', 'DONE': 'DONE', 'REJ': 'REJECTED', 'FAIL': 'FAILED'}
+    best = {}
+    for s, r in reports:
+        if s not in best or rank[r] > rank[best[s]]: best[s] = r
+    return {s: name[best[s]] if s in best else 'NO_ACK' for s in tc_seqs}
+
+def route_by_service(items, routes):
+    """Dispatch (service, subtype, ...) tuples to handlers by (service, subtype); unknown -> 'quarantine' (keep, alert, never drop)."""
+    out = {v: [] for v in routes.values()}; out['quarantine'] = []
+    for it in items: out[routes.get((it[0], it[1]), 'quarantine')].append(it)
+    return out

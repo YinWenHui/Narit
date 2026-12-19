@@ -177,3 +177,52 @@ def publish_version(con, table, version):
         con.execute(f"DROP VIEW IF EXISTS {table}_current")
         con.execute(f"CREATE VIEW {table}_current AS SELECT d.* FROM {table} d JOIN served s "
                     f"ON s.tbl = '{table}' AND d.version = s.version")
+
+
+# ---------------------------------------------------------------- bank batch 5 (2026-12-19)
+class ReorderBuffer:
+    """Emit packets in sequence order. Out-of-order arrivals wait; if the oldest buffered item has waited > timeout_s,
+    the missing seqs are declared ('GAP', first, last) and emission continues. A packet arriving after its gap was
+    declared is emitted as ('LATE', seq) so the archive can still store it (live view ignores it)."""
+    def __init__(self, timeout_s=2.0): self.T = timeout_s; self.next = None; self.buf = {}
+    def _drain(self):
+        out = []
+        while self.next in self.buf: self.buf.pop(self.next); out.append(self.next); self.next += 1
+        return out
+    def _timeout(self, now):
+        out = []
+        while self.buf and now - min(self.buf.values()) > self.T:
+            first = min(self.buf); out.append(('GAP', self.next, first - 1)); self.next = first; out += self._drain()
+        return out
+    def push(self, now, seq):
+        if self.next is None: self.next = seq
+        out = self._timeout(now)
+        if seq < self.next: return out + [('LATE', seq)]
+        self.buf.setdefault(seq, now); return out + self._drain()
+    def flush(self, now): return self._timeout(now + 1e18)
+
+class DedupeCache:
+    """Bounded-memory duplicate filter (LRU of recent keys). Catches replays within the last max_keys items;
+    older replays slip through -> keep a UNIQUE key in the database as the backstop."""
+    def __init__(self, max_keys=100000):
+        from collections import OrderedDict
+        self.d = OrderedDict(); self.n = max_keys
+    def __len__(self): return len(self.d)
+    def first_seen(self, key):
+        if key in self.d: self.d.move_to_end(key); return False
+        self.d[key] = None
+        if len(self.d) > self.n: self.d.popitem(last=False)
+        return True
+
+def backoff_schedule(base=0.5, cap=30.0, n=10, seed=None):
+    """Reconnect delays with exponential backoff + full jitter: d_i = U(0, min(cap, base * 2^i))."""
+    import random
+    r = random.Random(seed); return [r.uniform(0, min(cap, base * 2 ** i)) for i in range(n)]
+
+class EwmaRate:
+    """Event-rate estimate from irregular timestamps: r <- r*exp(-dt/tau) + 1/tau at each event (time-decayed counter).
+    Unbiased for a steady Poisson rate; responds to a step with time constant tau."""
+    def __init__(self, tau_s=5.0): self.tau = tau_s; self.r = 0.0; self.t = None
+    def update(self, t):
+        if self.t is not None: self.r *= math.exp(-(t - self.t) / self.tau)
+        self.r += 1 / self.tau; self.t = t; return self.r
