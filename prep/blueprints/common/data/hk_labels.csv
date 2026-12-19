@@ -1,0 +1,7 @@
+kind,channel,start_idx,end_idx
+spike,temp_elec_C,1500,1500
+drift,temp_det_C,3000,3500
+stuck,hv_bias_V,4200,4400
+dip,bus_V,5200,5230
+sep,count_rate,6200,6500
+correlated,current_A,7300,7380

@@ -1,0 +1,252 @@
+"""stream_kit: back-end streaming patterns, stdlib only (added drill round 3, 19 Dec 2026).
+WatermarkWindows  event-time tumbling windows + watermark (max_event_time - allowed_lateness); late data -> corrections
+TxConsumer        at-least-once delivery made effectively-once: data + consumer offset committed in ONE DB transaction
+keyset_page       cursor pagination (WHERE (t,id) > cursor) instead of OFFSET
+minmax_decimate   keep min+max per bucket so spikes survive downsampling (<= max_points)
+TokenBucket       rate limiter for an ingest/query API
+Mention the production names: Kafka/Redpanda (log + offsets), Flink/Spark watermarks, Postgres, FastAPI."""
+import math, sqlite3, time
+from collections import defaultdict
+
+class WatermarkWindows:
+    def __init__(self, width_s=60, lateness_s=120):
+        self.w, self.L = width_s, lateness_s
+        self.open = defaultdict(lambda: [0, 0.0, math.inf, -math.inf])   # win -> [n, sum, min, max]
+        self.closed = {}; self.corrections = []; self.max_t = -math.inf
+    def watermark(self): return self.max_t - self.L
+    def add(self, t, v):
+        self.max_t = max(self.max_t, t); win = int(t // self.w) * self.w
+        if win in self.closed:                         # too late: window already emitted -> correction record
+            n, s, lo, hi = self.closed[win]; self.closed[win] = [n + 1, s + v, min(lo, v), max(hi, v)]
+            self.corrections.append((win, t, v)); return
+        a = self.open[win]; a[0] += 1; a[1] += v; a[2] = min(a[2], v); a[3] = max(a[3], v)
+        wm = self.watermark()
+        for k in [k for k in self.open if k + self.w <= wm]:   # window end passed watermark -> emit
+            self.closed[k] = self.open.pop(k)
+    def flush(self):
+        for k in list(self.open): self.closed[k] = self.open.pop(k)
+        return {k: (n, s / n, lo, hi) for k, (n, s, lo, hi) in sorted(self.closed.items())}
+
+class TxConsumer:
+    """Consume (offset, channel, t, value) from a log. Store rows + last offset atomically. Restart resumes at offset+1."""
+    def __init__(self, con: sqlite3.Connection, group='ingest'):
+        self.con, self.g = con, group
+        con.executescript("""CREATE TABLE IF NOT EXISTS hk(channel TEXT, t REAL, value REAL, PRIMARY KEY(channel,t));
+                             CREATE TABLE IF NOT EXISTS consumer_offset(grp TEXT PRIMARY KEY, off INTEGER);""")
+    def committed(self):
+        r = self.con.execute('SELECT off FROM consumer_offset WHERE grp=?', (self.g,)).fetchone(); return r[0] if r else -1
+    def process(self, log, batch=100, crash_after=None):
+        start = self.committed() + 1; done = 0
+        for i in range(start, len(log), batch):
+            chunk = log[i:i + batch]
+            with self.con:                             # one transaction: data + offset
+                self.con.executemany('INSERT OR IGNORE INTO hk VALUES(?,?,?)', [r[1:] for r in chunk])
+                if crash_after is not None and done + len(chunk) > crash_after:
+                    raise RuntimeError('simulated crash before commit')   # rollback: neither rows nor offset saved
+                self.con.execute('INSERT INTO consumer_offset VALUES(?,?) ON CONFLICT(grp) DO UPDATE SET off=excluded.off',
+                                 (self.g, chunk[-1][0]))
+            done += len(chunk)
+        return done
+
+def keyset_page(con, table, channel, after=(-1e18, -1), limit=500):
+    """Returns rows + next cursor. Needs index (channel, t, rowid). O(log n) per page; OFFSET is O(offset)."""
+    rows = con.execute(f'SELECT t, rowid, value FROM {table} WHERE channel=? AND (t, rowid) > (?, ?) ORDER BY t, rowid LIMIT ?',
+                       (channel, after[0], after[1], limit)).fetchall()
+    return rows, ((rows[-1][0], rows[-1][1]) if rows else None)
+
+def minmax_decimate(t, y, max_points=2000):
+    """Keep first, min, max (time-ordered) per bucket -> <= max_points; preserves spikes (plain averaging hides them)."""
+    n = len(y)
+    if n <= max_points: return list(t), list(y)
+    nb = max_points // 2; step = n / nb; ot, oy = [], []
+    for b in range(nb):
+        i0, i1 = int(b * step), int((b + 1) * step)
+        seg = range(i0, i1); imin = min(seg, key=y.__getitem__); imax = max(seg, key=y.__getitem__)
+        for i in sorted({imin, imax}): ot.append(t[i]); oy.append(y[i])
+    return ot, oy
+
+class TokenBucket:
+    def __init__(self, rate_per_s, burst): self.r, self.cap, self.tok, self.ts = rate_per_s, burst, burst, None
+    def allow(self, now=None):
+        now = time.monotonic() if now is None else now
+        if self.ts is not None: self.tok = min(self.cap, self.tok + (now - self.ts) * self.r)
+        self.ts = now
+        if self.tok >= 1: self.tok -= 1; return True
+        return False                                 # -> HTTP 429 + Retry-After
+
+
+def downlink_plan(packets, budget_bytes, now=0.0):
+    """Choose what to send in one pass (drill R6.2). packets: dicts(id, size, prio, deadline, t).
+    Rule: drop expired (deadline < now); then highest prio first, within prio earliest deadline,
+    then oldest t (FIFO). Greedy fill; a packet that does not fit is skipped, smaller ones may still go.
+    O(n log n) via heapq. Returns (sent_ids, kept_ids, expired_ids, used_bytes)."""
+    import heapq
+    expired = [p['id'] for p in packets if p['deadline'] < now]
+    h = [(-p['prio'], p['deadline'], p['t'], p['id'], p['size']) for p in packets if p['deadline'] >= now]
+    heapq.heapify(h); sent, kept, used = [], [], 0
+    while h:
+        _, _, _, pid, sz = heapq.heappop(h)
+        if used + sz <= budget_bytes: sent.append(pid); used += sz
+        else: kept.append(pid)
+    return sent, kept, expired, used
+
+
+# ---------------------------------------------------------------- bank batch 4 (2026-12-19)
+class ConflatingQueue:
+    """Per-client queue for live views: keeps only the LATEST value per key (channel). A slow WebSocket/SSE client
+    gets current state, never an unbounded backlog. Backlog <= number of keys. (Archive consumers must NOT conflate.)"""
+    def __init__(self): self.d = {}; self.max_backlog = 0; self.conflated = 0
+    def put(self, key, value):
+        if key in self.d: self.conflated += 1; del self.d[key]
+        self.d[key] = value; self.max_backlog = max(self.max_backlog, len(self.d))
+    def drain(self): items = list(self.d.items()); self.d.clear(); return items
+
+class HistQuantile:
+    """Streaming quantile with fixed memory: fixed-bin histogram over [lo, hi) + under/overflow counters.
+    Error <= one bin width inside the range. (Production alternatives: t-digest, HDR histogram, DDSketch.)"""
+    def __init__(self, lo, hi, bins=1000):
+        import numpy as _np
+        self.np, self.lo, self.hi, self.bins = _np, lo, hi, bins; self.c = _np.zeros(bins, _np.int64); self.under = self.over = 0
+    def add_many(self, x):
+        x = self.np.asarray(x, float); self.under += int((x < self.lo).sum()); self.over += int((x >= self.hi).sum())
+        self.c += self.np.histogram(x, bins=self.bins, range=(self.lo, self.hi))[0]
+    def quantile(self, q):
+        n = self.under + self.c.sum() + self.over; target = q * n - self.under
+        if target <= 0: return self.lo
+        cum = self.np.cumsum(self.c); i = int(self.np.searchsorted(cum, target))
+        if i >= self.bins: return self.hi
+        w = (self.hi - self.lo) / self.bins; prev = cum[i - 1] if i else 0
+        return self.lo + w * (i + (target - prev) / max(self.c[i], 1))
+
+class AlertSuppressor:
+    """Repeat-alert suppression per (channel, rule): emit the first alert, then suppress repeats for window_s,
+    BUT always emit on severity escalation and on CLEAR (a CLEAR ends the episode). Counts suppressed alerts."""
+    RANK = {'INFO': 0, 'WARN': 1, 'CRIT': 2}
+    def __init__(self, window_s=300): self.w = window_s; self.last = {}; self.suppressed = 0
+    def emit(self, t, channel, rule, sev):
+        k = (channel, rule); prev = self.last.get(k)
+        if sev == 'CLEAR':
+            if prev is None: return False
+            del self.last[k]; return True
+        if prev is None or self.RANK[sev] > self.RANK[prev[1]] or t - prev[0] >= self.w:
+            self.last[k] = (t, sev); return True
+        self.suppressed += 1; return False
+
+
+# ---------------------------------------------------------------- drill R13 helpers
+class MicroBatcher:
+    """Bounded queue + micro-batch writer (drill R13.1). Flush when `max_rows` collected or oldest row waited
+    `max_wait_s`. put() returns False when the queue is full -> caller applies backpressure (slow/stop the
+    reader, never drop silently). write_fn(rows) does ONE transaction per batch."""
+    def __init__(self, write_fn, max_rows=500, max_wait_s=0.2, capacity=50_000):
+        self.w, self.n, self.wait, self.cap = write_fn, max_rows, max_wait_s, capacity
+        self.buf, self.t0, self.rejected, self.batches, self.max_lat = [], None, 0, 0, 0.0
+    def put(self, row, now):
+        if len(self.buf) >= self.cap: self.rejected += 1; return False
+        if not self.buf: self.t0 = now
+        self.buf.append(row)
+        if len(self.buf) >= self.n or now - self.t0 >= self.wait: self.flush(now)
+        return True
+    def tick(self, now):
+        if self.buf and now - self.t0 >= self.wait: self.flush(now)
+    def flush(self, now):
+        if not self.buf: return
+        self.max_lat = max(self.max_lat, now - self.t0); self.w(self.buf); self.batches += 1; self.buf = []
+
+class ResumableEventLog:
+    """SSE/WebSocket resume (drill R13.3): server keeps the last `keep` events with monotonically increasing ids.
+    Client reconnects with Last-Event-ID. If still in the buffer -> replay missed events; if too old ->
+    ('resync', None): client must reload a snapshot (REST) then subscribe from snapshot's id (HTTP 409/410)."""
+    def __init__(self, keep=1000): self.keep = keep; self.buf = []; self.next_id = 1
+    def append(self, data):
+        self.buf.append((self.next_id, data)); self.next_id += 1
+        if len(self.buf) > self.keep: self.buf.pop(0)
+        return self.next_id - 1
+    def resume(self, last_id):
+        if last_id is None: return 'live', []
+        if not self.buf or last_id >= self.buf[-1][0]: return 'ok', []
+        if last_id < self.buf[0][0] - 1: return 'resync', None
+        return 'ok', [e for e in self.buf if e[0] > last_id]
+
+def publish_version(con, table, version):
+    """Atomic switch of the served calibration/processing version (drill R13.2): readers query the VIEW
+    `<table>_current`; the switch is one transaction, so a reader sees all-old or all-new, never mixed."""
+    with con:
+        con.execute("CREATE TABLE IF NOT EXISTS served(tbl TEXT PRIMARY KEY, version TEXT)")
+        con.execute("INSERT INTO served VALUES (?, ?) ON CONFLICT(tbl) DO UPDATE SET version = excluded.version", (table, version))
+        con.execute(f"DROP VIEW IF EXISTS {table}_current")
+        con.execute(f"CREATE VIEW {table}_current AS SELECT d.* FROM {table} d JOIN served s "
+                    f"ON s.tbl = '{table}' AND d.version = s.version")
+
+
+# ---------------------------------------------------------------- bank batch 5 (2026-12-19)
+class ReorderBuffer:
+    """Emit packets in sequence order. Out-of-order arrivals wait; if the oldest buffered item has waited > timeout_s,
+    the missing seqs are declared ('GAP', first, last) and emission continues. A packet arriving after its gap was
+    declared is emitted as ('LATE', seq) so the archive can still store it (live view ignores it)."""
+    def __init__(self, timeout_s=2.0): self.T = timeout_s; self.next = None; self.buf = {}
+    def _drain(self):
+        out = []
+        while self.next in self.buf: self.buf.pop(self.next); out.append(self.next); self.next += 1
+        return out
+    def _timeout(self, now):
+        out = []
+        while self.buf and now - min(self.buf.values()) > self.T:
+            first = min(self.buf); out.append(('GAP', self.next, first - 1)); self.next = first; out += self._drain()
+        return out
+    def push(self, now, seq):
+        if self.next is None: self.next = seq
+        out = self._timeout(now)
+        if seq < self.next: return out + [('LATE', seq)]
+        self.buf.setdefault(seq, now); return out + self._drain()
+    def flush(self, now): return self._timeout(now + 1e18)
+
+class DedupeCache:
+    """Bounded-memory duplicate filter (LRU of recent keys). Catches replays within the last max_keys items;
+    older replays slip through -> keep a UNIQUE key in the database as the backstop."""
+    def __init__(self, max_keys=100000):
+        from collections import OrderedDict
+        self.d = OrderedDict(); self.n = max_keys
+    def __len__(self): return len(self.d)
+    def first_seen(self, key):
+        if key in self.d: self.d.move_to_end(key); return False
+        self.d[key] = None
+        if len(self.d) > self.n: self.d.popitem(last=False)
+        return True
+
+def backoff_schedule(base=0.5, cap=30.0, n=10, seed=None):
+    """Reconnect delays with exponential backoff + full jitter: d_i = U(0, min(cap, base * 2^i))."""
+    import random
+    r = random.Random(seed); return [r.uniform(0, min(cap, base * 2 ** i)) for i in range(n)]
+
+class EwmaRate:
+    """Event-rate estimate from irregular timestamps: r <- r*exp(-dt/tau) + 1/tau at each event (time-decayed counter).
+    Unbiased for a steady Poisson rate; responds to a step with time constant tau."""
+    def __init__(self, tau_s=5.0): self.tau = tau_s; self.r = 0.0; self.t = None
+    def update(self, t):
+        if self.t is not None: self.r *= math.exp(-(t - self.t) / self.tau)
+        self.r += 1 / self.tau; self.t = t; return self.r
+
+
+# ---------------------------------------------------------------- telecommand verification (drill R16.3)
+class TcVerifier:
+    """PUS-style TC verification: each TC (unique id) expects ACCEPT within t_acc and EXEC within t_exe.
+    Missing report -> retry the SAME id (receiver must dedupe by id, so a retry never executes twice),
+    up to max_retry, then FAILED. States: SENT, ACCEPTED, DONE, REJECTED, FAILED."""
+    def __init__(self, send_fn, t_acc=5.0, t_exe=30.0, max_retry=2):
+        self.send, self.ta, self.te, self.mr = send_fn, t_acc, t_exe, max_retry; self.tc = {}
+    def submit(self, tc_id, cmd, now):
+        self.tc[tc_id] = dict(cmd=cmd, state='SENT', t=now, tries=1); self.send(tc_id, cmd)
+    def report(self, tc_id, kind, now, ok=True):
+        c = self.tc.get(tc_id)
+        if c is None or c['state'] in ('DONE', 'REJECTED', 'FAILED'): return   # late/duplicate report: ignore
+        if not ok: c['state'] = 'REJECTED'; return
+        if kind == 'accept' and c['state'] == 'SENT': c['state'] = 'ACCEPTED'; c['t'] = now
+        elif kind == 'exec': c['state'] = 'DONE'                                 # exec implies accepted
+    def tick(self, now):
+        for i, c in self.tc.items():
+            lim = self.ta if c['state'] == 'SENT' else self.te if c['state'] == 'ACCEPTED' else None
+            if lim is None or now - c['t'] < lim: continue
+            if c['tries'] > self.mr: c['state'] = 'FAILED'; continue
+            c['tries'] += 1; c['t'] = now; c['state'] = 'SENT'; self.send(i, c['cmd'])
+    def states(self): return {i: (c['state'], c['tries']) for i, c in self.tc.items()}

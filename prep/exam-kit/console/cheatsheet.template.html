@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NARIT exam console (offline)</title>
+<style>
+:root{--bg:#fff;--fg:#1b1b1b;--mut:#666;--line:#ddd;--acc:#0b5cad;--hl:#ffe58a;--card:#f6f8fa}
+@media (prefers-color-scheme:dark){:root{--bg:#16181c;--fg:#e8e8e8;--mut:#9aa;--line:#333;--acc:#6aaeff;--hl:#6b5a00;--card:#1f2328}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,Segoe UI,Roboto,"Noto Sans Thai",sans-serif;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 10px}
+header h1{font-size:15px;margin:0 0 6px}nav{display:flex;gap:6px;flex-wrap:wrap}
+nav button{border:1px solid var(--line);background:var(--card);color:var(--fg);padding:6px 10px;border-radius:6px;font-size:14px;cursor:pointer}
+nav button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+main{padding:10px;max-width:1000px;margin:auto}section{display:none}section.on{display:block}
+textarea,input,select{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;align-items:end}
+.row label{font-size:12px;color:var(--mut)}.out{font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;margin-top:6px}
+table{border-collapse:collapse;font-size:13px;display:block;overflow-x:auto}td,th{border:1px solid var(--line);padding:3px 6px;vertical-align:top}
+pre{background:var(--card);border:1px solid var(--line);padding:8px;overflow-x:auto;font-size:12.5px;white-space:pre-wrap}code{font-family:ui-monospace,Menlo,monospace;font-size:.92em}
+mark{background:var(--hl);color:inherit}.mut{color:var(--mut);font-size:12px}.big{font-size:17px;font-weight:600}
+button.copy{border:1px solid var(--acc);background:none;color:var(--acc);border-radius:5px;padding:3px 8px;cursor:pointer;font-size:13px}
+details{border-bottom:1px solid var(--line);padding:4px 0}summary{cursor:pointer;font-weight:600}
+@media (max-width:600px){header h1{font-size:12px;margin-bottom:4px}nav button{padding:4px 8px;font-size:13px}}
+h2{font-size:17px}h3{font-size:15px}h4{font-size:14px}
+</style></head><body>
+<header><h1>NARIT exam console · offline · built {{BUILT}}</h1>
+<nav id="nav"></nav></header>
+<main>
+<section id="route"><div class="card"><b>Paste the question</b> (EN or TH) → route, tool, prompt add-on
+<textarea id="q" rows="4" placeholder="e.g. Decode this CCSDS packet 0101C0050004616263514A"></textarea>
+<div id="rout" class="out"></div></div>
+<div class="card"><b>Prompt add-ons</b><div id="addons"></div></div>
+<div class="card"><b>Master prompt v2</b> <button class="copy" data-copy="PROMPT">copy</button><pre id="mp"></pre></div></section>
+
+<section id="search"><input id="s" placeholder="Search the full EXAM-PACK (all words must match, e.g. 'hyper-emg resolution')">
+<div class="mut" id="sc"></div><div id="sr"></div></section>
+
+<section id="calc"></section>
+<section id="docs"></section>
+</main>
+<script>
+/*DATA*/
+// ---------------- router (same logic + weights as router.py)
+function norm(q){return " "+q.toLowerCase().replace(/’/g,"'").replace(/\s+/g," ")+" "}
+function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")}
+function isAscii(s){return /^[\x00-\x7F]*$/.test(s)}
+function route(q){const t=norm(q);const ranked=ROUTES.map(r=>{let s=0,h=[];for(const [k,w] of Object.entries(r.kw)){let ok;
+ if(isAscii(k)&&k.length<=4){ok=new RegExp("(?<![a-z0-9])"+esc(k)+"(?![a-z0-9])").test(t)}else ok=t.includes(k);if(ok){s+=w;h.push(k)}}return {s,r,h}});
+ const sorted=ranked.map((x,i)=>[x,i]).sort((a,b)=>b[0].s-a[0].s||a[1]-b[1]).map(x=>x[0]);
+ const b=sorted[0].s>0?sorted[0]:null;const sec=b&&sorted[1].s>0&&sorted[1].s>=b.s*0.5?sorted[1]:null;
+ return {best:b?b.r:null,score:b?b.s:0,hits:b?b.h:[],second:sec?sec.r:null,lang:/[\u0E00-\u0E7F]/.test(q)?"TH":"EN"}}
+// ---------------- calculators (mirror lite.py; tested against it)
+const K={
+ C:299792.458, MU_E:398600.4418,R_E:6378.137,MU_M:4902.800,R_M:1737.4,
+ lightTime:km=>km/299792.458,
+ downloadTime:(bytes,bps)=>bytes*8/bps,
+ adcLsb:(v,bits)=>v/Math.pow(2,bits),
+ fsplDb:(km,mhz)=>20*Math.log10(km)+20*Math.log10(mhz)+32.44,
+ calib2:(a1,e1,a2,e2)=>{const g=(e2-e1)/(a2-a1);return {gain:g,offset:e1-g*a1}},
+ resPct:(sigma,mu)=>100*2.3548*sigma/mu,
+ poissonSf:(n,mu)=>{if(n<=0)return 1;let t=Math.exp(-mu),c=t;for(let k=1;k<n;k++){t*=mu/k;c+=t}return Math.max(0,1-c)},
+ erfc:x=>{ // Numerical Recipes erfcc, rel err < 1.2e-7
+  const z=Math.abs(x),t=1/(1+0.5*z);const r=t*Math.exp(-z*z-1.26551223+t*(1.00002368+t*(0.37409196+t*(0.09678418+t*(-0.18628806+t*(0.27886807+t*(-1.13520398+t*(1.48851587+t*(-0.82215223+t*0.17087277)))))))));return x>=0?r:2-r},
+ normIsf:p=>{let lo=-10,hi=40;for(let i=0;i<200;i++){const m=(lo+hi)/2;if(0.5*K.erfc(m/Math.SQRT2)>p)lo=m;else hi=m}return (lo+hi)/2},
+ prf:(tp,fp,fn)=>{const p=tp/(tp+fp),r=tp/(tp+fn);return {precision:p,recall:r,f1:2*p*r/(p+r)}},
+ period:(a,mu)=>2*Math.PI*Math.sqrt(a**3/mu),
+ vcirc:(r,mu)=>Math.sqrt(mu/r),
+ hohmann:(r1,r2,mu)=>{const d1=Math.sqrt(mu/r1)*(Math.sqrt(2*r2/(r1+r2))-1),d2=Math.sqrt(mu/r2)*(1-Math.sqrt(2*r1/(r1+r2)));return {dv1:d1,dv2:d2,total:d1+d2,t:Math.PI*Math.sqrt(((r1+r2)/2)**3/mu)}},
+ qn:q=>{const n=Math.hypot(...q);return q.map(c=>c/n)},
+ qAngle:(a,b)=>{a=K.qn(a);b=K.qn(b);const d=Math.min(1,Math.abs(a.reduce((s,v,i)=>s+v*b[i],0)));return 2*Math.acos(d)*180/Math.PI},
+ qEuler:q=>{const [w,x,y,z]=K.qn(q),D=180/Math.PI;return {yaw:Math.atan2(2*(w*z+x*y),1-2*(y*y+z*z))*D,pitch:Math.asin(Math.max(-1,Math.min(1,2*(w*y-z*x))))*D,roll:Math.atan2(2*(w*x+y*z),1-2*(x*x+y*y))*D}},
+ crc16:bytes=>{let c=0xFFFF;for(const b of bytes){c^=b<<8;for(let i=0;i<8;i++)c=(c&0x8000)?((c<<1)^0x1021)&0xFFFF:(c<<1)&0xFFFF}return c},
+ hexBytes:h=>{h=h.replace(/0x/gi,"").replace(/[^0-9a-f]/gi,"");const o=[];for(let i=0;i+1<h.length;i+=2)o.push(parseInt(h.substr(i,2),16));return o},
+ decode:(hex,hasCrc=true)=>{const b=K.hexBytes(hex),out=[],last={};let i=0;
+  while(i+6<=b.length){const w1=(b[i]<<8)|b[i+1],w2=(b[i+2]<<8)|b[i+3],ln=((b[i+4]<<8)|b[i+5])+1;
+   const h={version:w1>>13,type:(w1>>12)&1?"TC":"TM",sec_hdr:(w1>>11)&1,apid:w1&0x7FF,seq_flags:w2>>14,seq_count:w2&0x3FFF,data_len:ln};
+   const body=b.slice(i+6,i+6+ln);i+=6+ln;if(body.length<ln){h.truncated=true;out.push(h);break}
+   const data=hasCrc?body.slice(0,-2):body;if(hasCrc)h.crc_ok=((body[ln-2]<<8)|body[ln-1])===K.crc16(data);
+   const p=last[h.apid];h.gap=p===undefined?0:((h.seq_count-p-1)%16384+16384)%16384;last[h.apid]=h.seq_count;
+   h.payload=data.map(x=>x.toString(16).padStart(2,"0")).join("");out.push(h)}return out},
+ db:x=>10*Math.log10(x),
+ linkBudget:(P,Gt,f,d,dish,Tsys,loss,ebn0,margin,rate,eff=0.6)=>{const lam=299792.458e3/f,Gr=10*Math.log10(eff*(Math.PI*dish/lam)**2),L=20*Math.log10(4*Math.PI*d*1e3/lam),eirp=10*Math.log10(P)+Gt,gt=Gr-10*Math.log10(Tsys),cn0=eirp-L-loss+gt+228.6;
+  const o={EIRP_dBW:eirp,FSPL_dB:L,Gr_dBi:Gr,G_T_dBK:gt,CN0_dBHz:cn0,R_max_bps:10**((cn0-ebn0-margin)/10)};if(rate){o.EbN0_dB=cn0-10*Math.log10(rate);o.margin_dB=o.EbN0_dB-ebn0}return o},
+ MASS:{p:[938.272,1],alpha:[3727.379,2],e:[0.511,1],d:[1875.613,1],he3:[2808.391,2]},
+ rigidity:(T,pt)=>{const [m,Z]=K.MASS[pt];const pc=Math.sqrt(T*T+2*T*m);return {pc,R_GV:pc/Z/1000,beta:pc/(T+m),gamma:1+T/m}},
+ bethe:(T,pt,um,mat)=>{const [ZA,I,rho]={Si:[14/28.0855,173e-6,2.33],BGO:[0.4207,534.1e-6,7.13]}[mat];const [m,z]=K.MASS[pt],me=0.511,g=1+T/m,b2=1-1/g**2,Tm=2*me*b2*g*g/(1+2*g*me/m+(me/m)**2);
+  const S=0.307075*z*z*ZA/b2*(0.5*Math.log(2*me*b2*g*g*Tm/(I*I))-b2);return {S,dEdx:S*rho,dE_keV:S*rho*um*1e-4*1e3}},
+ geomFactor:(r1,r2,l)=>{const a=r1*r1+r2*r2+l*l;return 0.5*Math.PI**2*(a-Math.sqrt(a*a-4*r1*r1*r2*r2))},
+ countingTime:(S,B,p,known)=>(S+(known?1:2)*B)/(p*S)**2,
+ lambertw0:x=>{let w=x>-0.3?0:-0.5;for(let i=0;i<100;i++){const e=Math.exp(w);w-=(w*e-x)/(e*(w+1))}return w},
+ faThreshold:(perDay,ch,fs,persist)=>{const p=perDay/(86400*fs*ch);return K.normIsf(p**(1/persist)/2)},
+ binomSf:(p,n,m)=>{let s=0;const C=(a,b)=>{let r=1;for(let i=1;i<=b;i++)r=r*(a-b+i)/i;return r};for(let k=n;k<=m;k++)s+=C(m,k)*p**k*(1-p)**(m-k);return s},
+ mlp:(layers,clk,mpc)=>{let P=0,M=0;for(let i=0;i<layers.length-1;i++){P+=layers[i]*layers[i+1]+layers[i+1];M+=layers[i]*layers[i+1]}return {params:P,macs:M,latency_us:M/mpc/clk*1e6,act_bytes:2*Math.max(...layers)}},
+ storeForward:(gen,ppd,pmin,dl,missed=1,margin=2,outH=0)=>{const ps=pmin*60,gap=86400/ppd-ps;return {onboard_MB:gen*(gap+ps)*(missed+1)*margin/8e6,per_pass_MB:gen*(gap+ps)/8e6,cap_MB:dl*ps/8e6,drain:gen*86400/ppd<=dl*ps,gap_h:gap/3600,lat_h:(gap+1.3+60)/3600,queue_MB:Math.min(dl*Math.min(outH*3600,ps),gen*(gap+ps))/8e6}},
+ retention:(ch,hz,yrs,bpr=24,rb=40)=>{const raw=ch*90*86400*hz*bpr/1e9,m1=ch*730*86400/60*rb/1e9,h1=ch*yrs*365.25*86400/3600*rb/1e9;return {raw,m1,h1,total:raw+m1+h1,noRet:ch*hz*86400*365.25*yrs*bpr/1e9}},
+ deadtime:(m,tau)=>m/(1-m*tau),
+ accidental:(r1,r2,w)=>2*w*r1*r2,
+};
+// ---------------- UI
+const $=id=>document.getElementById(id);
+const TABS=[["route","Router"],["search","Search pack"],["calc","Calculators"],["docs","Runbook & fallback"]];
+$("nav").innerHTML=TABS.map(([i,n])=>`<button data-t="${i}">${n}</button>`).join("");
+function show(t){if(!TABS.some(x=>x[0]===t))t="route";document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===t));document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.t===t));location.hash=t}
+$("nav").onclick=e=>{if(e.target.dataset.t)show(e.target.dataset.t)};show((location.hash||"#route").slice(1));window.addEventListener("hashchange",()=>show((location.hash||"#route").slice(1)));
+function h(s){return String(s).replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"}[c]))}
+$("q").oninput=()=>{const q=$("q").value;if(!q.trim()){$("rout").textContent="";return}const r=route(q);
+ if(!r.best){$("rout").innerHTML=`<span class="big">→ no match</span>\nSearch the pack for the key noun (tab "Search pack"). Use Claude with master prompt.`;return}
+ const b=r.best;$("rout").innerHTML=`<span class="big">→ ${b.id} · ${h(b.name)}</span>  <span class="mut">score ${r.score} · ${r.lang} · hits: ${h(r.hits.join(", "))}</span>
+sheet: ${h(b.sheet)}   wiki: ${h(b.wiki)}
+tool : ${h(b.tool)}
+run  : ${h(b.cmd)}
+lite : ${h(b.lite)}
+add  : ${h(b.addon)}${r.lang==="TH"?" + P-TH":""}${r.second?`\nalso : ${r.second.id} ${h(r.second.name)} (${h(r.second.sheet)})`:""}
+<button class="copy" onclick="openSheet('${h(b.sheet.split(/[ (+]/)[0])}')">open sheet ${h(b.sheet.split(/[ (+]/)[0])}</button>`};
+function openSheet(id){show("search");$("s").value=id==="entities"?"ce7-match":id;doSearch()}
+const ADD={"P-PLOT":"Here are telemetry values: <paste>. Plot each channel vs time with axis labels+units, draw limits <lo,hi>, flag anomalies (robust z on detrended residual, limit, jump, stuck), give stats table and a 2-line interpretation. Return the Python code too.",
+"P-DESIGN":"Answer as Edge/Middleware/Application with a Mermaid diagram, inputs/outputs, model choice + reason, constraints (power, radiation, bandwidth, latency), validation, risks. Max 250 words + diagram.",
+"P-CALC":"Solve step by step with units; state every assumption; final answer in a box; sanity check order of magnitude.",
+"P-CODE":"Complete runnable code, tiny example input and printed output, <60 lines.",
+"P-SHORT":"Short answer only, 5 bullets max.","P-TH":"ตอบเป็นภาษาไทย ใช้ศัพท์เทคนิคภาษาอังกฤษในวงเล็บ"};
+$("addons").innerHTML=Object.entries(ADD).map(([k,v])=>`<div style="margin:4px 0"><button class="copy" data-copy-text="${h(v).replace(/"/g,"&quot;")}">${k}</button> <span class="mut">${h(v)}</span></div>`).join("");
+$("mp").textContent=PROMPT;
+document.addEventListener("click",e=>{const b=e.target.closest(".copy");if(!b)return;const t=b.dataset.copy?window[b.dataset.copy]||PROMPT:b.dataset.copyText;if(t===undefined)return;
+ (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{b.textContent="copied ✓"},()=>{const a=document.createElement("textarea");a.value=t;document.body.appendChild(a);a.select();document.execCommand("copy");a.remove();b.textContent="copied ✓"})});
+// ---------------- markdown (minimal) + search
+function inl(s){return h(s).replace(/`([^`]+)`/g,"<code>$1</code>").replace(/\*\*([^*]+)\*\*/g,"<b>$1</b>")}
+function md(src){const L=src.split("\n"),o=[];let i=0;while(i<L.length){const l=L[i];
+ if(l.startsWith("```")){const b=[];i++;while(i<L.length&&!L[i].startsWith("```"))b.push(L[i++]);i++;o.push("<pre>"+h(b.join("\n"))+"</pre>");continue}
+ if(/^\s*\|/.test(l)){const rows=[];while(i<L.length&&/^\s*\|/.test(L[i]))rows.push(L[i++]);o.push("<table>"+rows.filter(r=>!/^\s*\|[\s:|-]+\|\s*$/.test(r)).map((r,j)=>"<tr>"+r.trim().replace(/^\||\|$/g,"").split("|").map(c=>j?`<td>${inl(c.trim())}</td>`:`<th>${inl(c.trim())}</th>`).join("")+"</tr>").join("")+"</table>");continue}
+ const m=l.match(/^(#{1,4}) (.*)/);if(m){const n=Math.min(4,m[1].length+1);o.push(`<h${n}>${inl(m[2])}</h${n}>`);i++;continue}
+ if(/^\s*([-*]|\d+\.) /.test(l)){o.push(`<div style="margin-left:${8+(l.match(/^\s*/)[0].length)*6}px">• ${inl(l.replace(/^\s*([-*]|\d+\.) /,""))}</div>`);i++;continue}
+ o.push(l.trim()?`<div>${inl(l)}</div>`:"<div style='height:6px'></div>");i++}return o.join("")}
+const SECS=[];(function(){let cur=null;for(const l of PACK.split("\n")){if(/^#{1,2} /.test(l)){cur={t:l.replace(/^#+ /,""),b:[]};SECS.push(cur)}if(cur)cur.b.push(l)}SECS.forEach(s=>{s.txt=s.b.join("\n");s.low=s.txt.toLowerCase()})})();
+function doSearch(){const q=$("s").value.trim().toLowerCase();const words=q.split(/\s+/).filter(Boolean);
+ const hits=words.length?SECS.filter(s=>words.every(w=>s.low.includes(w))):SECS;
+ $("sc").textContent=words.length?`${hits.length} of ${SECS.length} sections match`:`${SECS.length} sections · type to filter`;
+ $("sr").innerHTML=hits.slice(0,60).map((s,j)=>{let body=md(s.txt);if(words.length){for(const w of words){body=body.replace(new RegExp("(>[^<]*?)("+esc(h(w))+")","gi"),(m,a,b)=>a+"<mark>"+b+"</mark>")}}
+  return `<details ${words.length&&j<3?"open":""}><summary>${h(s.t)}</summary>${body}</details>`}).join("")}
+$("s").oninput=doSearch;doSearch();
+$("docs").innerHTML=Object.entries(DOCS).map(([k,v],j)=>`<details ${j==0?"open":""}><summary>${h(k)}</summary>${md(v)}</details>`).join("");
+// ---------------- calculator UI
+const CALCS=[
+ ["Light time + download",[["km","distance km",384400],["bytes","data bytes",2e9],["bps","rate bit/s",2e6]],v=>{const t=K.lightTime(v.km),d=K.downloadTime(v.bytes,v.bps);return `one-way light time = ${t.toFixed(4)} s · round trip ${(2*t).toFixed(4)} s\ndownload = ${d.toFixed(1)} s = ${(d/60).toFixed(2)} min = ${(d/3600).toFixed(3)} h`}],
+ ["Data volume per orbit/day",[["bps","instrument bit/s",50000],["alt","orbit altitude km (Moon)",100]],v=>{const P=K.period(K.R_M+v.alt,K.MU_M);return `lunar period = ${(P/60).toFixed(2)} min · ${(86400/P).toFixed(2)} orbits/day\nper orbit = ${(v.bps*P/8/1e6).toFixed(2)} MB · per day = ${(v.bps*86400/8/1e9).toFixed(3)} GB`}],
+ ["ADC LSB",[["v","range V",2],["bits","bits",14]],v=>{const l=K.adcLsb(v.v,v.bits);return `LSB = ${(l*1e6).toFixed(3)} µV · quantisation noise σ = LSB/√12 = ${(l/Math.sqrt(12)*1e6).toFixed(3)} µV · levels ${2**v.bits}`}],
+ ["2-point calibration + resolution",[["a1","ADC peak 1",2055],["e1","E1 MeV (Pu-239 5.157)",5.157],["a2","ADC peak 2",2186],["e2","E2 MeV (Am-241 5.486)",5.486],["sg","σ of peak 2 (ADC)",25]],v=>{const c=K.calib2(v.a1,v.e1,v.a2,v.e2),fw=2.3548*v.sg*c.gain;return `gain = ${(c.gain*1000).toFixed(4)} keV/ADC · offset = ${c.offset.toFixed(5)} MeV\nFWHM = 2.3548σ = ${(2.3548*v.sg).toFixed(2)} ADC = ${(fw*1000).toFixed(1)} keV · R = ${(100*fw/v.e2).toFixed(3)} % at E2`}],
+ ["Poisson significance",[["n","observed counts",15],["bg","background counts/s",2],["dt","window s",3]],v=>{const mu=v.bg*v.dt,p=K.poissonSf(Math.round(v.n),mu);return `μ = ${mu} · P(N ≥ ${v.n}) = ${p.toExponential(4)} · ≈ ${K.normIsf(p).toFixed(3)} σ (one-sided)\nsimple (n−μ)/√μ = ${((v.n-mu)/Math.sqrt(mu)).toFixed(3)}  ← Gaussian approx, overstates at low counts`}],
+ ["Precision / recall / F1",[["tp","TP",30],["fp","FP",10],["fn","FN",20],["tn","TN (optional)",4940]],v=>{const r=K.prf(v.tp,v.fp,v.fn);return `precision = ${r.precision.toFixed(4)} · recall = ${r.recall.toFixed(4)} · F1 = ${r.f1.toFixed(4)}`+(v.tn?`\nFPR = ${(v.fp/(v.fp+v.tn)).toExponential(3)} · accuracy = ${((v.tp+v.tn)/(v.tp+v.fp+v.fn+v.tn)).toFixed(4)}`:"")}],
+ ["Orbit period / circular speed",[["alt","altitude km",500],["body","body: 1 Earth, 2 Moon",1]],v=>{const [mu,R]=v.body==2?[K.MU_M,K.R_M]:[K.MU_E,K.R_E],P=K.period(R+v.alt,mu);return `T = ${(P/60).toFixed(3)} min · v = ${K.vcirc(R+v.alt,mu).toFixed(4)} km/s · ${(86400/P).toFixed(3)} orbits/day`}],
+ ["Hohmann transfer",[["r1","r1 km (radius!)",6778.137],["r2","r2 km",42164],["body","1 Earth, 2 Moon",1]],v=>{const r=K.hohmann(v.r1,v.r2,v.body==2?K.MU_M:K.MU_E);return `Δv1 = ${r.dv1.toFixed(4)} · Δv2 = ${r.dv2.toFixed(4)} · total = ${r.total.toFixed(4)} km/s · transfer ${(r.t/3600).toFixed(3)} h`}],
+ ["Quaternion error + Euler (scalar first)",[["q1","q commanded w,x,y,z","0.9239,0,0,0.3827"],["q2","q measured w,x,y,z","0.9063,0,0,0.4226"]],v=>{const a=String(v.q1).split(",").map(Number),b=String(v.q2).split(",").map(Number),e=K.qEuler(b);return `pointing error = ${K.qAngle(a,b).toFixed(4)}°\nq2 Euler ZYX: yaw ${e.yaw.toFixed(3)}° pitch ${e.pitch.toFixed(3)}° roll ${e.roll.toFixed(3)}°`}],
+ ["CCSDS packet decode + CRC-16/CCITT",[["hex","hex stream (spaces ok)","0101C0050004616263514A"],["crc","has CRC? 1/0",1]],v=>JSON.stringify(K.decode(String(v.hex),v.crc==1),null,1)+`\nCRC-16 of whole input = 0x${K.crc16(K.hexBytes(String(v.hex))).toString(16).toUpperCase()}`],
+ ["Free-space path loss",[["km","distance km",384400],["mhz","frequency MHz",2200]],v=>`FSPL = ${K.fsplDb(v.km,v.mhz).toFixed(2)} dB`],
+ ["Link budget (downlink)",[["P","Tx power W",10],["Gt","Tx antenna gain dBi",20],["f","frequency Hz",8.45e9],["d","distance km",4e5],["dish","Rx dish diameter m",13],["T","Tsys K",100],["loss","other losses dB",3],["eb","required Eb/N0 dB",2.5],["mg","margin dB",3],["R","data rate bit/s (optional)",2e6]],v=>{const r=K.linkBudget(v.P,v.Gt,v.f,v.d,v.dish,v.T,v.loss,v.eb,v.mg,v.R);return `EIRP ${r.EIRP_dBW.toFixed(2)} dBW · FSPL ${r.FSPL_dB.toFixed(2)} dB · Gr ${r.Gr_dBi.toFixed(2)} dBi · G/T ${r.G_T_dBK.toFixed(2)} dB/K\nC/N0 = ${r.CN0_dBHz.toFixed(3)} dBHz · max rate (Eb/N0 req + margin) = ${(r.R_max_bps/1e6).toFixed(3)} Mbit/s`+(r.EbN0_dB!==undefined?`\nat R: Eb/N0 = ${r.EbN0_dB.toFixed(3)} dB · margin = ${r.margin_dB.toFixed(3)} dB`:"")}],
+ ["Rigidity + Bethe dE (Si/BGO)",[["T","kinetic energy MeV",100],["pt","particle p / alpha / e / d / he3","p"],["um","layer thickness µm",300],["mat","material Si / BGO","Si"]],v=>{const r=K.rigidity(v.T,String(v.pt)),b=K.bethe(v.T,String(v.pt),v.um,String(v.mat));return `pc = ${r.pc.toFixed(3)} MeV · R = ${r.R_GV.toFixed(4)} GV · β = ${r.beta.toFixed(4)} · γ = ${r.gamma.toFixed(4)}\nBethe S = ${b.S.toFixed(4)} MeV cm²/g · dE/dx = ${b.dEdx.toFixed(3)} MeV/cm · dE in layer = ${b.dE_keV.toFixed(1)} keV (no shell/density corr; thin-layer approx)`}],
+ ["Geometric factor + counting time",[["r1","disc 1 radius cm",2],["r2","disc 2 radius cm",2],["l","separation cm",5],["S","net signal cps",0.2],["B","background cps",0.5],["p","relative precision",0.05]],v=>`G (two coaxial discs, Sullivan) = ${K.geomFactor(v.r1,v.r2,v.l).toFixed(4)} cm² sr\ncounting time (on+off equal) = ${K.countingTime(v.S,v.B,v.p,false).toFixed(1)} s · if B known exactly ${K.countingTime(v.S,v.B,v.p,true).toFixed(1)} s`],
+ ["False-alarm budget + N-of-M",[["fa","false alarms allowed / day",1],["ch","channels",50],["fs","sample rate Hz",1],["n","N (of M)",3],["m","M",5],["k","single-sample k σ",3]],v=>{const p1=K.erfc(v.k/Math.SQRT2),pn=K.binomSf(p1,v.n,v.m);return `threshold for budget: k = ${K.faThreshold(v.fa,v.ch,v.fs,1).toFixed(3)} σ (single) · ${K.faThreshold(v.fa,v.ch,v.fs,v.n).toFixed(3)} σ (${v.n} consecutive)\nat k=${v.k}σ two-sided p = ${p1.toExponential(3)} → ${(p1*86400*v.fs*v.ch).toFixed(1)} FA/day · ${v.n}-of-${v.m}: p = ${pn.toExponential(3)} → ${(pn*86400*v.fs*v.ch).toExponential(3)} FA/day`}],
+ ["Onboard NN budget (MLP)",[["layers","layers e.g. 12,8,3,8,12","12,8,3,8,12"],["clk","clock Hz",50e6],["mpc","MAC per cycle",0.5]],v=>{const r=K.mlp(String(v.layers).split(",").map(Number),v.clk,v.mpc);return `params ${r.params} (int8 ${r.params} B, float32 ${4*r.params} B) · MACs ${r.macs} · latency ${r.latency_us.toFixed(3)} µs · activations ~${r.act_bytes} B`}],
+ ["Store-and-forward sizing",[["gen","generated bit/s (HK+sci+overhead)",1.5e5],["ppd","passes per day",2],["pmin","pass length min",90],["dl","downlink bit/s",2e6],["miss","missed passes tolerated",1],["mg","margin ×",2],["out","ground DB outage h",4]],v=>{const r=K.storeForward(v.gen,v.ppd,v.pmin,v.dl,v.miss,v.mg,v.out);return `onboard buffer = ${r.onboard_MB.toFixed(1)} MB · per-pass volume ${r.per_pass_MB.toFixed(1)} MB vs pass capacity ${r.cap_MB.toFixed(1)} MB → drain ${r.drain?"OK":"NOT OK"}\nmax gap ${r.gap_h.toFixed(2)} h · worst alarm latency ${r.lat_h.toFixed(3)} h · ground queue for outage ${r.queue_MB.toFixed(1)} MB`}],
+ ["Storage with retention tiers",[["ch","channels",40],["hz","rate Hz",1],["y","years",10]],v=>{const r=K.retention(v.ch,v.hz,v.y);return `raw 90 d ${r.raw.toFixed(3)} GB · 1-min 2 y ${r.m1.toFixed(3)} GB · 1-h ${v.y} y ${r.h1.toFixed(3)} GB · total ${r.total.toFixed(3)} GB\nno retention (raw ${v.y} y) ${r.noRet.toFixed(2)} GB  (24 B/raw row, 40 B/rollup row assumed)`}],
+ ["Doppler + rocket equation",[["f","carrier Hz",2.2e9],["v","radial speed km/s",1.6],["m0","initial mass kg",1000],["dv","Δv m/s",1500],["isp","Isp s",300]],v=>`Doppler shift = ${(v.f*v.v/299792.458).toFixed(1)} Hz\npropellant = ${(v.m0*(1-Math.exp(-v.dv/(v.isp*9.80665)))).toFixed(2)} kg`],
+ ["Lunar orbit eclipse + battery",[["alt","altitude km (Moon)",100],["P","payload W",15],["dod","depth of discharge",0.3],["eff","efficiency",0.9]],v=>{const T=K.period(K.R_M+v.alt,K.MU_M)/60,bs=Math.asin(K.R_M/(K.R_M+v.alt))*180/Math.PI,sh=T*bs/180,E=v.P*sh/60;return `period ${T.toFixed(3)} min · longest shadow (β=0) ${sh.toFixed(3)} min · no eclipse if |β| > ${bs.toFixed(2)}°\nenergy in shadow ${E.toFixed(3)} Wh → battery ≥ ${(E/(v.dod*v.eff)).toFixed(2)} Wh (cylindrical shadow)`}],
+ ["Backlog after outage + burst",[["gen","generated per day (any unit)",10],["cap","ingest capacity per day",40],["out","outage days",3],["bf","burst factor (×)",100],["bd","burst days",1]],v=>{const b=v.gen*v.out+v.gen*(v.bf-1)*v.bd,sp=v.cap-v.gen;return `backlog = ${b.toFixed(2)} · spare/day = ${sp.toFixed(2)} · drain = ${sp>0?(b/sp).toFixed(2)+" days":"never (capacity ≤ generation)"}`}],
+ ["Dead time / accidental coincidence",[["m","measured rate /s",20000],["tau","dead time s",5e-6],["r1","rate A /s",1000],["r2","rate B /s",2000],["w","window s",1e-7]],v=>`non-paralyzable true rate = ${K.deadtime(v.m,v.tau).toFixed(1)} /s (loss ${(100*v.m*v.tau).toFixed(2)} %) · paralyzable ${(-K.lambertw0(-v.m*v.tau)/v.tau).toFixed(1)} /s\naccidental rate = 2·w·R1·R2 = ${K.accidental(v.r1,v.r2,v.w).toExponential(4)} /s`],
+];
+$("calc").innerHTML=CALCS.map(([t,f],i)=>`<div class="card"><b>${t}</b><div class="row">${f.map(([k,l,d])=>`<div><label>${l}</label><input data-c="${i}" data-k="${k}" value="${d}"></div>`).join("")}</div><div class="out" id="co${i}"></div></div>`).join("");
+function runCalc(i){const v={};document.querySelectorAll(`input[data-c="${i}"]`).forEach(x=>{const n=Number(x.value);v[x.dataset.k]=isNaN(n)||/,/.test(x.value)?x.value:n});try{$("co"+i).textContent=CALCS[i][2](v)}catch(e){$("co"+i).textContent="error: "+e.message}}
+document.querySelectorAll("#calc input").forEach(x=>x.oninput=()=>runCalc(+x.dataset.c));CALCS.forEach((_,i)=>runCalc(i));
+</script></body></html>

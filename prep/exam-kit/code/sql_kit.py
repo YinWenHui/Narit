@@ -1,0 +1,128 @@
+"""sql_kit: slow-query tuning + bitemporal (versioned) calibration helpers, SQLite (added drill round 2, 19 Dec 2026).
+explain(con, sql, args)  -> EXPLAIN QUERY PLAN lines (look for SCAN = full scan, SEARCH ... USING INDEX = good)
+timed(con, sql, args, n) -> best-of-n seconds + rows
+CALIB_DDL / calib_at(con, strip, t_event, known_at=None) -> bitemporal per-strip calibration lookup
+retention(...)            -> storage per tier (raw / rollups), bytes per row assumed
+Postgres equivalents in comments: EXPLAIN (ANALYZE, BUFFERS); BRIN/btree (channel_id,t); partition DROP."""
+import sqlite3, time
+
+def explain(con, sql, args=()):
+    return [r[-1] for r in con.execute('EXPLAIN QUERY PLAN ' + sql, args)]
+
+def timed(con, sql, args=(), n=3):
+    best = 1e9; rows = None
+    for _ in range(n):
+        t0 = time.perf_counter(); rows = con.execute(sql, args).fetchall(); best = min(best, time.perf_counter() - t0)
+    return best, rows
+
+# Bitemporal: valid time (which events it applies to) x transaction time (when we learned it). Never UPDATE/DELETE rows.
+CALIB_DDL = """
+CREATE TABLE IF NOT EXISTS strip_calib (
+  strip       INTEGER NOT NULL,
+  valid_from  TEXT    NOT NULL,              -- event time the calibration applies from (UTC ISO)
+  valid_to    TEXT    NOT NULL DEFAULT '9999-12-31',
+  recorded_at TEXT    NOT NULL,              -- when this row was entered (transaction time)
+  version     TEXT    NOT NULL,              -- e.g. 'v3-retro', links to analysis note / git hash
+  gain        REAL    NOT NULL,              -- MeV/ADC
+  offset_mev  REAL    NOT NULL,
+  PRIMARY KEY (strip, valid_from, recorded_at)
+);
+CREATE INDEX IF NOT EXISTS ix_calib_lookup ON strip_calib(strip, valid_from, recorded_at);
+"""
+
+CALIB_AT_SQL = """
+SELECT gain, offset_mev, version FROM strip_calib
+WHERE strip = ? AND valid_from <= ? AND ? < valid_to AND recorded_at <= ?
+ORDER BY valid_from DESC, recorded_at DESC LIMIT 1"""
+
+def calib_at(con, strip, t_event, known_at=None):
+    """Calibration for an event at t_event, as it was known at known_at (default: now = best current)."""
+    known_at = known_at or '9999-12-31'
+    return con.execute(CALIB_AT_SQL, (strip, t_event, t_event, known_at)).fetchone()
+
+# Event-table version (set-based, for re-processing a whole run):
+RECAL_EVENTS_SQL = """
+SELECT e.id, e.strip, e.adc,
+  (SELECT c.gain*e.adc + c.offset_mev FROM strip_calib c
+    WHERE c.strip=e.strip AND c.valid_from<=e.t AND e.t<c.valid_to AND c.recorded_at<=:known
+    ORDER BY c.valid_from DESC, c.recorded_at DESC LIMIT 1) AS energy_mev
+FROM event e WHERE e.t BETWEEN :t0 AND :t1"""
+
+def retention(channels, rate_hz, years, bytes_per_row=24, tiers=(('raw', 1, 90), ('1min', 60, 730), ('1h', 3600, None)),
+              rollup_row_bytes=40):
+    """tiers: (name, seconds per row, keep_days or None=forever over `years`). Returns dict name->GB."""
+    out = {}
+    for name, step, keep in tiers:
+        days = keep if keep else years * 365.25
+        rows = channels * days * 86400 / (step if name != 'raw' else 1 / rate_hz)
+        out[name] = rows * (bytes_per_row if name == 'raw' else rollup_row_bytes) / 1e9
+    out['total'] = sum(out.values())
+    out['raw_all_years_no_retention'] = channels * rate_hz * 86400 * 365.25 * years * bytes_per_row / 1e9
+    return out
+
+
+GAP_SQL = """
+-- per-APID sequence gaps with 14-bit wrap (drill R9.3); needs SQLite >= 3.25 / any PostgreSQL
+WITH s AS (
+  SELECT apid, epoch, seq, ert,
+         LAG(seq) OVER (PARTITION BY apid, epoch ORDER BY ert, seq) AS prev
+  FROM packets)
+SELECT apid, epoch, prev AS after_seq, seq AS next_seq,
+       ((seq - prev + 16384) % 16384) - 1 AS missing
+FROM s WHERE prev IS NOT NULL AND ((seq - prev + 16384) % 16384) <> 1
+ORDER BY apid, epoch, ert;"""
+
+def gap_report(con):
+    """Rows (apid, epoch, after_seq, next_seq, missing). missing = 16383 means a duplicate/replay (diff 0)."""
+    return con.execute(GAP_SQL).fetchall()
+
+# ---- added drill round 12 (19 Dec): rollups that compose, latest-value upsert, document bucket pattern ----
+ROLLUP_DDL = """CREATE TABLE IF NOT EXISTS hk_1min(channel TEXT, m INTEGER, n INTEGER, s REAL, ss REAL, mn REAL, mx REAL,
+  PRIMARY KEY(channel, m));"""   # store n, sum, sum of squares, min, max -> any coarser avg/std/min/max is exact
+ROLLUP_REFRESH_SQL = """INSERT INTO hk_1min
+SELECT channel, (t/60)*60, COUNT(*), SUM(value), SUM(value*value), MIN(value), MAX(value) FROM hk
+WHERE t >= :t0 AND t < :t1 GROUP BY channel, (t/60)*60
+ON CONFLICT(channel, m) DO UPDATE SET n=excluded.n, s=excluded.s, ss=excluded.ss, mn=excluded.mn, mx=excluded.mx"""
+# refresh window [now - lateness, now) every run -> late rows are folded in (TimescaleDB continuous aggregate idea)
+HOURLY_FROM_ROLLUP_SQL = """SELECT channel, (m/3600)*3600 h, SUM(s)/SUM(n) avg, MIN(mn) mn, MAX(mx) mx,
+  SQRT(MAX(SUM(ss)/SUM(n) - (SUM(s)/SUM(n))*(SUM(s)/SUM(n)), 0)) sd FROM hk_1min GROUP BY channel, h"""
+
+LATEST_DDL = "CREATE TABLE IF NOT EXISTS latest(channel TEXT PRIMARY KEY, t REAL, value REAL)"
+LATEST_UPSERT_SQL = """INSERT INTO latest VALUES(?,?,?)
+ON CONFLICT(channel) DO UPDATE SET t=excluded.t, value=excluded.value WHERE excluded.t > latest.t"""   # out-of-order safe
+
+def bucket_docs(events, seconds=60):
+    """Document 'bucket pattern' (MongoDB time-series style): one doc per (detector, minute) with arrays.
+    events: iterable of dict(t, det, layer, x, y, adc). Returns list of dicts."""
+    from collections import defaultdict
+    b = defaultdict(lambda: {'n': 0, 'ev': []})
+    for e in events:
+        k = (e['det'], int(e['t'] // seconds) * seconds); d = b[k]; d['n'] += 1
+        d['ev'].append([round(e['t'] - k[1], 6), e['layer'], e['x'], e['y'], e['adc']])
+    return [{'_id': f'{k[0]}:{k[1]}', 'det': k[0], 't0': k[1], 'n': v['n'], 'fields': ['dt', 'layer', 'x', 'y', 'adc'], 'ev': v['ev']}
+            for k, v in sorted(b.items())]
+
+
+# ---------------------------------------------------------------- drill R20 SQL
+COMPLETENESS_SQL = """
+-- per APID per day: received vs expected from the seq-count span (14-bit wrap handled by an unwrapped seq column)
+SELECT apid, day, COUNT(*) AS received, MAX(useq) - MIN(useq) + 1 AS expected,
+       ROUND(100.0 * COUNT(*) / (MAX(useq) - MIN(useq) + 1), 2) AS pct
+FROM packets GROUP BY apid, day ORDER BY apid, day;"""
+
+RELEASE_GATE_SQL = """
+-- publish day D when every APID >= :min_pct complete OR D is older than :max_wait days (then publish flagged)
+SELECT day, MIN(pct) AS worst_pct,
+       CASE WHEN MIN(pct) >= :min_pct THEN 'release'
+            WHEN julianday(:today) - julianday(day) >= :max_wait THEN 'release_flagged'
+            ELSE 'hold' END AS decision
+FROM (""" + COMPLETENESS_SQL.split('\n', 2)[2].rstrip(';') + """) GROUP BY day ORDER BY day;"""
+
+LINEAGE_SQL = """
+-- which published L2 products depend on a bad calibration (strip, version, time range)? walk L2 -> L1 -> calib
+WITH bad_l1 AS (
+  SELECT DISTINCT l1.l1_id FROM l1 JOIN calib c ON c.calib_id = l1.calib_id
+  WHERE c.version = :ver AND c.strip = :strip AND l1.t BETWEEN :t0 AND :t1)
+SELECT p.l2_id, p.name, p.published, COUNT(*) AS bad_inputs
+FROM l2_inputs i JOIN bad_l1 b ON b.l1_id = i.l1_id JOIN l2 p ON p.l2_id = i.l2_id
+GROUP BY p.l2_id ORDER BY p.l2_id;"""
