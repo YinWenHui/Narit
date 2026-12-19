@@ -1,0 +1,56 @@
+<!doctype html><html><head><meta charset="utf-8"><title>CCSDS TM decoder (offline, Web Worker, IndexedDB)</title>
+<!-- drill round 17, 19 Dec 2026. Layout = pipeline_kit: APID 0x101 HK >IhHH (t, temp 0.01C, bus mV, rate), APID 0x102 SCI >IHBB, CRC-16/CCITT-FALSE last 2 bytes. ASSUMED format. -->
+<style>body{font:13px system-ui;margin:10px}textarea{width:100%;height:70px;font:11px monospace}canvas{border:1px solid #999}
+table{border-collapse:collapse;font:11px monospace}td,th{border:1px solid #ccc;padding:1px 4px}.bad{background:#fcc}.gap{background:#ffd}</style></head><body>
+<b>CCSDS TM decoder</b> — paste hex (spaces/newlines ok) or choose a .bin file. Decoding runs in a Web Worker; results persist in IndexedDB (survive reload).<br>
+<textarea id="hex"></textarea><br><input type="file" id="file"> <button id="go">Decode</button> <button id="clear">Clear stored</button> <span id="stat"></span><br>
+<canvas id="plot" width="900" height="220"></canvas><div>drag on the plot to select a time range → table shows only that range (linked brushing); double-click to reset. Times UTC and Bangkok (UTC+7).</div>
+<div id="tbl"></div>
+<script id="wsrc" type="text/worker">
+const T=new Uint16Array(256);for(let i=0;i<256;i++){let c=i<<8;for(let j=0;j<8;j++)c=(c&0x8000)?((c<<1)^0x1021)&0xFFFF:(c<<1)&0xFFFF;T[i]=c;}
+function crc(u8,a,b){let c=0xFFFF;for(let i=a;i<b;i++)c=((c<<8)&0xFFFF)^T[((c>>8)^u8[i])&0xFF];return c;}
+onmessage=e=>{const u8=new Uint8Array(e.data),dv=new DataView(e.data),rows=[],last={};let o=0,bad=0,gaps=0,dup=0;const seen=new Set();
+ while(o+6<=u8.length){const w1=dv.getUint16(o),w2=dv.getUint16(o+2),len=dv.getUint16(o+4)+1,apid=w1&0x7FF,seq=w2&0x3FFF;
+  if(o+6+len>u8.length)break; const a=o+6,b=a+len-2, ok=crc(u8,a,b)===dv.getUint16(b);
+  const key=apid+':'+seq+':'+Array.from(u8.subarray(a,b+2)).join(',');
+  if(ok&&seen.has(key)){dup++;o+=6+len;continue;} if(ok)seen.add(key);
+  const gap=(apid in last)?((seq-((last[apid]+1)&0x3FFF))&0x3FFF):0; last[apid]=seq; gaps+=gap; if(!ok)bad++;
+  const r={apid,seq,ok,gap,t:len>=6?dv.getUint32(a):null};
+  if(ok&&apid===0x101&&len===12){r.temp=dv.getInt16(a+4)/100;r.bus=dv.getUint16(a+6)/1000;r.rate=dv.getUint16(a+8);}
+  if(ok&&apid===0x102&&len===10){r.adc=dv.getUint16(a+4);r.x=u8[a+6];r.y=u8[a+7];}
+  rows.push(r); o+=6+len;}
+ postMessage({rows,stats:{packets:rows.length+dup,crc_bad:bad,gaps,duplicates:dup,trailing_bytes:u8.length-o}});};
+</script>
+<script>
+const worker=new Worker(URL.createObjectURL(new Blob([document.getElementById('wsrc').textContent],{type:'text/javascript'})));
+let ROWS=[], SEL=null, STATS={};
+// ---- IndexedDB persistence
+function db(){return new Promise((res,rej)=>{const r=indexedDB.open('tmdec',1);r.onupgradeneeded=()=>r.result.createObjectStore('runs');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function save(obj){const d=await db();return new Promise(r=>{const tx=d.transaction('runs','readwrite');tx.objectStore('runs').put(obj,'last');tx.oncomplete=r;});}
+async function load(){const d=await db();return new Promise(r=>{const q=d.transaction('runs').objectStore('runs').get('last');q.onsuccess=()=>r(q.result);});}
+async function clearDB(){const d=await db();d.transaction('runs','readwrite').objectStore('runs').clear();ROWS=[];render({});}
+function hexToBuf(s){s=s.replace(/[^0-9a-fA-F]/g,'');if(s.length%2)throw Error('odd hex length');const u=new Uint8Array(s.length/2);for(let i=0;i<u.length;i++)u[i]=parseInt(s.substr(2*i,2),16);return u.buffer;}
+function decode(buf){return new Promise(res=>{worker.onmessage=e=>res(e.data);worker.postMessage(buf,[buf]);});}   // transfer, no copy
+async function run(buf){const r=await decode(buf);ROWS=r.rows;SEL=null;render(r.stats);await save(r);return r.stats;}
+document.getElementById('go').onclick=()=>run(hexToBuf(hex.value)).catch(e=>stat.textContent='ERROR '+e.message);
+document.getElementById('file').onchange=async e=>{const f=e.target.files[0];if(f)run(await f.arrayBuffer());};
+document.getElementById('clear').onclick=clearDB;
+const fmt=t=>{if(t==null)return'';const d=new Date(t*1000);return d.toISOString().slice(11,19)+'Z / '+new Date(t*1000+7*3600e3).toISOString().slice(11,19)+' BKK';};
+function render(st){if(st&&Object.keys(st).length)STATS=st;stat.textContent=JSON.stringify(STATS);drawPlot();
+ const rs=ROWS.filter(r=>!SEL||(r.t>=SEL[0]&&r.t<=SEL[1])).slice(0,500);
+ tbl.innerHTML='<table><tr><th>APID</th><th>seq</th><th>time</th><th>CRC</th><th>gap</th><th>temp C</th><th>bus V</th><th>rate</th><th>adc</th><th>x</th><th>y</th></tr>'+
+  rs.map(r=>`<tr class="${r.ok?(r.gap?'gap':''):'bad'}"><td>0x${r.apid.toString(16)}</td><td>${r.seq}</td><td>${fmt(r.t)}</td><td>${r.ok?'ok':'BAD'}</td><td>${r.gap||''}</td><td>${r.temp??''}</td><td>${r.bus??''}</td><td>${r.rate??''}</td><td>${r.adc??''}</td><td>${r.x??''}</td><td>${r.y??''}</td></tr>`).join('')+'</table>'+(rs.length===500?'<i>first 500 rows shown</i>':'');}
+// ---- plot HK temp + bus, brushing
+const cv=document.getElementById('plot'),g=cv.getContext('2d');let drag=null,X0=0,X1=1;
+function drawPlot(){g.clearRect(0,0,cv.width,cv.height);const hk=ROWS.filter(r=>r.temp!==undefined);if(!hk.length)return;
+ X0=Math.min(...hk.map(r=>r.t));X1=Math.max(...hk.map(r=>r.t))||X0+1;const sx=t=>40+(t-X0)/(X1-X0||1)*(cv.width-50);
+ for(const [k,col] of [['temp','#c33'],['bus','#36c']]){const v=hk.map(r=>r[k]),lo=Math.min(...v),hi=Math.max(...v);g.strokeStyle=col;g.beginPath();
+  hk.forEach((r,i)=>{const y=cv.height-15-(r[k]-lo)/((hi-lo)||1)*(cv.height-30);i?g.lineTo(sx(r.t),y):g.moveTo(sx(r.t),y);});g.stroke();g.fillStyle=col;g.fillText(`${k} ${lo}…${hi}`,k==='temp'?45:200,12);}
+ ROWS.filter(r=>!r.ok||r.gap).forEach(r=>{if(r.t==null)return;g.fillStyle=r.ok?'#e90':'#f00';g.fillRect(sx(r.t)-1,cv.height-12,3,10);});
+ if(SEL){g.fillStyle='rgba(0,100,255,.15)';g.fillRect(sx(SEL[0]),0,sx(SEL[1])-sx(SEL[0]),cv.height);}}
+const tOf=px=>X0+(px-40)/(cv.width-50)*(X1-X0);
+cv.onmousedown=e=>drag=e.offsetX; cv.onmouseup=e=>{if(drag!==null&&Math.abs(e.offsetX-drag)>3){const a=tOf(Math.min(drag,e.offsetX)),b=tOf(Math.max(drag,e.offsetX));SEL=[a,b];render(JSON.parse(stat.textContent||'{}'));}drag=null;};
+cv.ondblclick=()=>{SEL=null;render(JSON.parse(stat.textContent||'{}'));};
+window.selectRange=(a,b)=>{SEL=[a,b];render({});return document.querySelectorAll('#tbl tr').length-1;};
+load().then(r=>{if(r){ROWS=r.rows;render(r.stats);}});
+</script></body></html>

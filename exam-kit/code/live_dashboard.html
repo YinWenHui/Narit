@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Live payload telemetry dashboard</title>
+<style>
+:root{--bg:#0b1220;--card:#111a2e;--tx:#e2e8f0;--mut:#94a3b8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}
+body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid #1e293b;flex-wrap:wrap}
+header input{width:260px}#st{font-size:12px;color:var(--mut)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:12px}
+.tile{background:var(--card);border-radius:8px;padding:10px;border-left:5px solid var(--ok)}
+.tile .v{font-size:26px;font-weight:600}.tile .n{font-size:12px;color:var(--mut)}
+.tile.warn{border-left-color:var(--warn)}.tile.bad{border-left-color:var(--bad)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:10px;padding:0 12px}
+canvas{background:var(--card);border-radius:8px;width:100%;height:180px}
+#log{margin:12px;background:var(--card);border-radius:8px;padding:8px;height:150px;overflow:auto;font:12px monospace}
+.a-bad{color:var(--bad)}.a-warn{color:var(--warn)}
+</style></head><body>
+<header><b>MATCH-like HK dashboard (demo)</b>
+<label>Source <select id="src"><option value="sim">Simulator (offline)</option><option value="sse">SSE URL</option><option value="poll">Poll JSON URL</option></select></label>
+<input id="url" value="http://localhost:8000/stream" aria-label="url">
+<button id="go">Connect</button><button id="pause">Pause</button><button id="csv">Download CSV</button>
+<span id="st">idle</span></header>
+<div class="tiles" id="tiles"></div>
+<div class="charts" id="charts"></div>
+<div id="log"></div>
+<script>
+'use strict';
+// channel config: limits warn/alarm (ASSUMED demo values, not MATCH ICD)
+const CH={temp_C:{lo:-10,hi:30,wlo:-5,whi:25,unit:'°C'},bus_V:{lo:27,hi:29,wlo:27.3,whi:28.7,unit:'V'},
+ current_A:{lo:0,hi:1.5,wlo:0,whi:1.2,unit:'A'},count_rate:{lo:0,hi:400,wlo:0,whi:200,unit:'cps'}};
+const N=300, buf={t:[]}, rows=[]; Object.keys(CH).forEach(k=>buf[k]=[]);
+const $=id=>document.getElementById(id); let paused=false, src=null, simT=0, simTimer=null;
+const tiles={}, ctx={};
+for(const k of Object.keys(CH)){
+ const d=document.createElement('div');d.className='tile';const n=document.createElement('div');n.className='n';n.textContent=k+' ['+CH[k].unit+']';
+ const v=document.createElement('div');v.className='v';v.textContent='–';d.append(n,v);$('tiles').append(d);tiles[k]={d,v};
+ const c=document.createElement('canvas');c.width=840;c.height=360;$('charts').append(c);ctx[k]=c.getContext('2d');}
+function level(k,x){const c=CH[k];if(x<c.lo||x>c.hi)return'bad';if(x<c.wlo||x>c.whi)return'warn';return'ok';}
+const lastLvl={};
+function log(msg,cls){const p=document.createElement('div');p.className=cls||'';p.textContent=new Date().toISOString().slice(11,19)+'  '+msg;$('log').prepend(p);}
+function push(s){ if(paused)return; rows.push(s); buf.t.push(s.t); if(buf.t.length>N)buf.t.shift();
+ for(const k of Object.keys(CH)){const x=+s[k]; buf[k].push(x); if(buf[k].length>N)buf[k].shift();
+  const L=Number.isFinite(x)?level(k,x):'bad'; tiles[k].v.textContent=Number.isFinite(x)?x.toFixed(2):'NaN';
+  tiles[k].d.className='tile '+(L==='ok'?'':L);
+  if(L!==lastLvl[k]&&L!=='ok')log(`${L.toUpperCase()} ${k}=${x} at t=${s.t}`,'a-'+L);
+  if(L==='ok'&&lastLvl[k]&&lastLvl[k]!=='ok')log(`back to normal ${k} at t=${s.t}`);
+  lastLvl[k]=L;}
+ // stale-data watchdog
+ lastRx=Date.now(); }
+let lastRx=0; setInterval(()=>{ if(src||simTimer){const age=(Date.now()-lastRx)/1000; $('st').textContent=age>3?`STALE ${age.toFixed(0)} s`:`live, ${rows.length} samples`; $('st').style.color=age>3?'var(--bad)':'';}},1000);
+function draw(){ for(const k of Object.keys(CH)){const g=ctx[k],W=g.canvas.width,H=g.canvas.height,y=buf[k],c=CH[k];g.clearRect(0,0,W,H);
+  if(y.length<2)continue; const f=y.filter(Number.isFinite); let mn=Math.min(...f,c.lo),mx=Math.max(...f,c.hi);const pad=(mx-mn)*.1||1;mn-=pad;mx+=pad;
+  const X=i=>50+i*(W-60)/(N-1),Y=v=>H-25-(v-mn)*(H-45)/(mx-mn);
+  g.font='20px system-ui';g.fillStyle='#94a3b8';g.fillText(k,55,24);g.fillText(mx.toFixed(1),2,30);g.fillText(mn.toFixed(1),2,H-25);
+  [[c.lo,'#ef4444'],[c.hi,'#ef4444'],[c.wlo,'#f59e0b'],[c.whi,'#f59e0b']].forEach(([v,col])=>{g.strokeStyle=col;g.setLineDash([6,6]);g.beginPath();g.moveTo(50,Y(v));g.lineTo(W-10,Y(v));g.stroke();});
+  g.setLineDash([]);g.strokeStyle='#60a5fa';g.lineWidth=2;g.beginPath();y.forEach((v,i)=>{if(!Number.isFinite(v))return;i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v));});g.stroke();
+  y.forEach((v,i)=>{if(Number.isFinite(v)&&level(k,v)!=='ok'){g.fillStyle=level(k,v)==='bad'?'#ef4444':'#f59e0b';g.beginPath();g.arc(X(i),Y(v),4,0,7);g.fill();}});}
+ requestAnimationFrame(draw);}
+requestAnimationFrame(draw);
+function sim(){simT++;const t=simT;let temp=20+4*Math.sin(2*Math.PI*t/120)+(Math.random()-.5)*.4,bus=28+(Math.random()-.5)*.1,cur=.8+(Math.random()-.5)*.05,
+ rate=50+Math.sqrt(50)*(Math.random()-.5)*2; if(t%200>150&&t%200<170)rate*=6; if(t%300===100){bus=26.6;cur=1.8;} if(t%250===60)temp=35;
+ push({t,temp_C:+temp.toFixed(2),bus_V:+bus.toFixed(3),current_A:+cur.toFixed(3),count_rate:Math.round(rate)});}
+function stop(){if(src){src.close?src.close():clearInterval(src);src=null;}if(simTimer){clearInterval(simTimer);simTimer=null;}}
+$('go').addEventListener('click',()=>{stop();const m=$('src').value,u=$('url').value;
+ if(m==='sim'){simTimer=setInterval(sim,100);log('simulator started');}
+ else if(m==='sse'){const es=new EventSource(u);es.onmessage=e=>{try{push(JSON.parse(e.data));}catch(err){log('bad JSON','a-warn');}};es.onerror=()=>log('SSE error/reconnecting','a-warn');src=es;log('SSE '+u);}
+ else{src=setInterval(()=>fetch(u).then(r=>r.json()).then(a=>(Array.isArray(a)?a:[a]).forEach(push)).catch(e=>log('poll error '+e.message,'a-warn')),1000);log('polling '+u);}});
+$('pause').addEventListener('click',()=>{paused=!paused;$('pause').textContent=paused?'Resume':'Pause';});
+$('csv').addEventListener('click',()=>{const k=['t',...Object.keys(CH)];const s=[k.join(',')].concat(rows.map(r=>k.map(c=>r[c]).join(','))).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'text/csv'}));a.download='telemetry.csv';a.click();});
+</script></body></html>
