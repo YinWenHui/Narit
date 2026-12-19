@@ -987,3 +987,39 @@ def phase_envelope(ref_orbits, lo=1, hi=99):
 def outside_fraction(orbit, env):
     q_lo, _, q_hi = env
     return float(((orbit < q_lo) | (orbit > q_hi)).mean())
+
+# --- drill R68 (telemetry cycle 7): LTTB plotting, confounded slow trend, pair-correlation break ---
+def lttb(t, y, n_out):
+    """Largest-Triangle-Three-Buckets downsampling (Steinarsson 2013), vectorised per bucket. Returns indices."""
+    import numpy as np
+    N = len(y)
+    if n_out >= N or n_out < 3: return np.arange(N)
+    edges = np.linspace(1, N - 1, n_out - 1).astype(int); idx = [0]; a = 0
+    for i in range(n_out - 2):
+        s, e = edges[i], edges[i + 1]
+        ns, ne = edges[i + 1], (edges[i + 2] if i + 2 < len(edges) else N)
+        cx, cy = t[ns:ne].mean(), y[ns:ne].mean()
+        area = np.abs((t[a] - cx) * (y[s:e] - y[a]) - (t[a] - t[s:e]) * (cy - y[a]))
+        a = s + int(area.argmax()); idx.append(a)
+    idx.append(N - 1); return np.array(idx)
+
+def trend_with_covariates(t_days, y, covars):
+    """OLS y = c0 + slope*t + sum b_k cov_k. Returns (slope per day, 1-sigma, naive slope without covariates).
+    Use for slow degradation hidden under beta-angle/seasonal thermal swings. Note: residuals are autocorrelated;
+    inflate sigma (e.g. by sqrt((1+r1)/(1-r1))) before claiming significance."""
+    import numpy as np
+    X = np.column_stack([np.ones_like(t_days), t_days] + list(covars))
+    b, *_ = np.linalg.lstsq(X, y, rcond=None); r = y - X @ b
+    r1 = np.corrcoef(r[:-1], r[1:])[0, 1]; s2 = r.var(ddof=X.shape[1]) * (1 + r1) / (1 - r1)
+    cov = s2 * np.linalg.inv(X.T @ X); naive = np.polyfit(t_days, y, 1)[0]
+    return b[1], np.sqrt(cov[1, 1]), naive
+
+def pair_break_ewma(a, b, n_train, lam=0.02, k=5.0):
+    """Two sensors that should track (same plate): fit b = c0 + c1 a on training, EWMA of residual / sigma.
+    Flags slow divergence while both stay inside limits. Returns (ewma z, first alarm index or None)."""
+    import numpy as np
+    c1, c0 = np.polyfit(a[:n_train], b[:n_train], 1); r = b - (c0 + c1 * a); s = r[:n_train].std()
+    z = np.empty(len(r)); m = 0.0
+    for i, v in enumerate(r / s): m = lam * v + (1 - lam) * m; z[i] = m
+    lim = k * np.sqrt(lam / (2 - lam)); hit = np.nonzero(np.abs(z[n_train:]) > lim)[0]
+    return z, (int(hit[0]) + n_train if len(hit) else None)

@@ -501,3 +501,15 @@ def cas_update(con, table, key, expected_version, **cols):
     sets = ', '.join(f'{k} = ?' for k in cols) + ', version = version + 1'
     cur = con.execute(f'UPDATE {table} SET {sets} WHERE id = ? AND version = ?', (*cols.values(), key, expected_version))
     return cur.rowcount == 1
+
+def minmax_decimate_np(t, y, max_points=2000):
+    """Vectorised min-max decimation (R68 fix: pure-Python version takes ~1 s on 8.6 M pts). Returns (t, y) arrays."""
+    import numpy as np
+    y = np.asarray(y); t = np.asarray(t); n = len(y); nb = max_points // 2
+    if n <= max_points: return t, y
+    edges = np.linspace(0, n, nb + 1).astype(int)
+    imin = np.minimum.reduceat(y, edges[:-1]); imax = np.maximum.reduceat(y, edges[:-1])
+    # argmin/argmax per bucket via a padded reshape when buckets are equal, else fallback loop on edges
+    am = np.array([s + y[s:e].argmin() for s, e in zip(edges[:-1], edges[1:])]) if n % nb else edges[:-1] + y.reshape(nb, -1).argmin(1)
+    aM = np.array([s + y[s:e].argmax() for s, e in zip(edges[:-1], edges[1:])]) if n % nb else edges[:-1] + y.reshape(nb, -1).argmax(1)
+    idx = np.unique(np.r_[am, aM]); return t[idx], y[idx]
