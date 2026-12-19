@@ -567,3 +567,45 @@ WITH v AS (
          CASE WHEN EXISTS (SELECT 1 FROM hk h WHERE h.apid = s.apid AND h.t = s.t) THEN 'duplicate ' ELSE '' END) AS why
   FROM staging s)
 SELECT rid, apid, t, value, why FROM v;"""
+
+# --- drill R70 (pipeline cycle 7): COP-1 FARM, two-station merge with seq-count wrap, deterministic reprocessing ---
+def farm1(frames, vr=0, w=10):
+    """Simplified CCSDS COP-1 FARM (receiver) for Type-AD TC frames. frames: list of N(S) (mod 256) in arrival order.
+    Accept only N(S)==V(R); N(S) ahead within positive window -> discard + retransmit flag; behind (within W) -> discard
+    duplicate; outside the window -> Lockout (needs Unlock BC). Returns (accepted list, CLCW-like log [(N(S), action, V(R), retx, lockout)])."""
+    acc, log, retx, lock = [], [], False, False
+    for ns in frames:
+        if lock: log.append((ns, 'discard-lockout', vr, retx, lock)); continue
+        d = (ns - vr) % 256
+        if d == 0: acc.append(ns); vr = (vr + 1) % 256; retx = False; act = 'accept'
+        elif d < w // 2 + 1: retx = True; act = 'discard-ahead'
+        elif d > 256 - (w // 2 + 1): act = 'discard-dup'
+        else: lock = True; act = 'LOCKOUT'
+        log.append((ns, act, vr, retx, lock))
+    return acc, log
+
+MERGE_STATIONS_SQL = """
+-- best copy per packet from overlapping passes; seq count wraps at 16384 -> key on (apid, unwrapped seq)
+WITH b AS (SELECT apid, MIN(obt) AS t0 FROM raw GROUP BY apid),      -- once per APID (correlated subquery per row: 81 s)
+u AS (
+  SELECT raw.*, seq + 16384 * CAST(ROUND((obt - b.t0 - seq * :dt) / (16384 * :dt)) AS INT) AS useq
+  FROM raw JOIN b USING (apid)),
+r AS (
+  SELECT *, ROW_NUMBER() OVER (PARTITION BY apid, useq ORDER BY crc_ok DESC, rs_corr ASC, ert ASC) AS rk FROM u)
+SELECT apid, useq, seq, obt, station, crc_ok, rs_corr FROM r WHERE rk = 1 ORDER BY apid, useq
+"""
+GAPS_SQL = """
+SELECT apid, prev_useq + 1 AS gap_from, useq - 1 AS gap_to, useq - prev_useq - 1 AS n_missing FROM (
+  SELECT apid, useq, LAG(useq) OVER (PARTITION BY apid ORDER BY useq) AS prev_useq FROM best)
+WHERE useq - prev_useq > 1
+"""
+
+def l1_digest(values, mode='naive'):
+    """Deterministic L1 checksum: naive float sum depends on order/partitioning; 'fsum' (exact, order-free) or
+    integer counts give bit-identical results across reruns/worker counts."""
+    import hashlib, math
+    if mode == 'naive':                      # plain left-to-right accumulation, like a C/Java/SQL SUM loop.
+        s = 0.0                              # NB: Python >= 3.12 builtin sum() is compensated, numpy sum is pairwise
+        for v in values: s += v
+    else: s = math.fsum(values)
+    return hashlib.sha256(repr(s).encode()).hexdigest()[:12], s

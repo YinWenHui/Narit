@@ -808,3 +808,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R69.1: series noise ∝ 1/τ, parallel (leakage shot) noise ∝ I·τ → τ_opt = √(a/b). Leakage ×10 (radiation, ‹U›) → τ_opt 4.0 → 1.27 µs; keeping 4 µs costs 28 % ENC. Make shaping time commandable; cooling reduces leakage. Shorter τ also helps pile-up at SEP rates.
 - R69.2: whole-record average includes pulse tails → +38 ADC at 2000/s (energy scale shifts −). Gated median of pre-trigger window (gap 10 samples) +0.5 ADC. First version ran 1/s for 0.5 s → zero events (NaN) → 20/s.
 - R69.3: fit const/lin/quad background; accept models by χ²/ndf; spread of accepted μ = systematic. Here const is rejected (biased −0.5) and lin/quad agree (syst 0.01 ≪ stat 0.43) — report both terms anyway; at high stats the systematic would dominate.
+
+## R70 (stream B) pipeline (CCSDS, SQL) cycle 7, harder
+- R70.1 COP-1 FARM model: my test expected a late duplicate N(S)=3 at V(R)=9 to be discarded. In the spec it is 6 behind, which is beyond NW=5, so it is LOCKOUT. The test was wrong, not FARM. A stale frame from an old session also locks out; recovery is Unlock + Set V(R) BC frames.
+- R70.2 merge across a 14-bit wrap: unwrap seq with OBT, ROW_NUMBER (crc_ok desc, rs_corr asc, ert), LAG gaps found 15/15. The first SQL used a correlated MIN(obt) per row and took 81 s; a CTE once per APID takes 0.15 s. Naive DISTINCT(apid,seq) loses 3600 packets to aliasing.
+- R70.3 nondeterministic reprocessing: the first test showed NO difference because Python 3.12 sum() is compensated (numpy is pairwise). A plain accumulation loop gives a different hash for 1, 4 and 7 workers; fsum gives identical hashes.
+
+## Round 71 (stream A, 19 Dec 23:21 UTC) — spacecraft basics, cycle 7 (harder) — solver `code/r71.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 71 | R71.1 | attitude at event time from sparse packets | harder (cycle 7) | ~2 min | 3 | gnc_kit.q_continuity/interp_attitude (new) |
+| 71 | R71.2 | magnetotail days per lunation | harder | ~1 min | 2 | gnc_kit.magnetotail_days (new) |
+| 71 | R71.3 | star-tracker mounting vs Moon/Sun outage | harder | ~4 min (1 model fix) | 4 | gnc_kit.st_outage_fraction (axis option) |
+
+- R71.1: telemetry may send q or −q (same attitude); interpolating across a sign flip passes near zero → 30.7° error. Fix: enforce dot(q_i, q_{i−1}) > 0, then slerp (exact for constant-rate slew) or normalised linear (0.0006° at 8° steps).
+- R71.2: tail as cylinder of half-width W at 60.3 R_E → ±asin(W/60.3) around full Moon: 3–7 days per month ‹U›. Flag these periods (plasma-sheet electrons) before comparing quiet-time rates.
+- R71.3: first model asserted Moon blocks at tilt 60° — wrong: boresight only needs > 88.7° from nadir. The real limit is the Sun, which sweeps the orbit plane once per orbit: tilting in-plane (toward velocity) doesn't help (19.3 % at β 0); tilting ≥ 45° toward the orbit normal away from the Sun → 0 % at all β; needs a yaw flip when β changes sign. ‹U› exclusion angles 25°/35°.

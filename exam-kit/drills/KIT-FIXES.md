@@ -73,3 +73,5 @@
 | 67 | code/onboard_kit.py | ADDED P2Quantile, bounded_pipeline (asyncio TaskGroup), kahan_sum_f32 | r67.py asserts |
 - R68: tmkit + lttb, trend_with_covariates (AR1-inflated sigma), pair_break_ewma; stream_kit + minmax_decimate_np (30x faster). Tested by drills/code/r68.py.
 | 69 | code/pulse_kit.py | ADDED enc_vs_tau, baseline_estimates (gated median), fit_peak_bkg (const/lin/quad) | r69.py asserts |
+- R70: pipeline_kit + farm1 (COP-1 FARM), MERGE_STATIONS_SQL (wrap-safe, CTE not correlated subquery), GAPS_SQL, l1_digest. Tested by drills/code/r70.py.
+| 71 | code/gnc_kit.py | ADDED q_continuity, interp_attitude, magnetotail_days, st_outage_fraction (axis) | r71.py asserts |

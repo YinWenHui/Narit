@@ -201,3 +201,9 @@ R68.3 thermistor pair divergence 0.5 C/10 d inside limits: EWMA of pair-regressi
 R69.1 ENC² = a/τ + bτ + c: leakage ×10 after 2 yr moves τ_opt 4.0 → 1.27 µs; staying at 4 µs gives 1091 vs 850 e⁻ (9.3 vs 7.2 keV FWHM)
 R69.2 baseline at 2000 ev/s: continuous mean biased +38 ADC (pulse tails), gated pre-trigger median +0.5 ADC
 R69.3 weak line on curved bkg (low stats): const bkg rejected (χ²/ndf 2.7, μ −0.5), lin/quad accepted, syst 0.01 ≪ stat 0.43
+R70.1 COP-1 FARM: lost frame -> discard-ahead + retransmit flag, go-back-N accepted; dup behind > NW (=W/2) or stale N(S) -> LOCKOUT, needs Unlock/Set V(R)
+R70.2 two-station merge across 14-bit seq wrap in SQL: unwrap via OBT, ROW_NUMBER best copy, LAG gap report 15/15; naive DISTINCT(apid,seq) aliases
+R70.3 nondeterministic L1 checksum from worker-count-dependent float sum order; math.fsum / integer counts -> bit-identical
+R71.1 attitude at 1 Hz events from 8-s quaternion packets during 1°/s slew: q/−q sign flips → 30.7° error; sign-fixed linear 0.0006°, slerp ~0
+R71.2 Moon inside Earth magnetotail: tail half-width 20/30/40 R_E → 3.2/4.9/6.8 days per lunation around full Moon ‹U›
+R71.3 star tracker in LLO: Moon (63.7° + 25°) never limits; Sun sweeps orbit plane → 19 % blind at β 0 unless tilted ≥ 45° toward anti-Sun orbit normal (flip with β sign)
