@@ -4,6 +4,7 @@ mermaid_eam(...)      -> Edge/Middleware/Application Mermaid flowchart text
 store_forward(...)    -> onboard + ground buffer sizing, drain time, worst-case alarm latency
 group_alarms(...)     -> collapse an alarm storm into root-cause incidents (dependency tree + time window)
 All numbers you pass in are YOUR assumptions: label them (assumed) in the answer."""
+import numpy as np
 from dataclasses import dataclass
 
 def fmea(rows, top=None):
@@ -252,3 +253,41 @@ def shed_plan(features, capacity):
         if used + load <= capacity: kept.append(name); used += load
         else: shed.append(name)
     return kept, shed, used
+
+
+# ---------------------------------------------------------------- drill R62 helpers
+def restore_critical_path(tasks):
+    """tasks: {name: (duration_h, [deps])}. Earliest finish per task (topological), critical path to the latest.
+    Returns (total_h, path list, finish dict)."""
+    fin, pred = {}, {}
+    def f(n):
+        if n in fin: return fin[n]
+        d, deps = tasks[n]; best, bp = 0.0, None
+        for p in deps:
+            if f(p) > best: best, bp = fin[p], p
+        fin[n] = best + d; pred[n] = bp; return fin[n]
+    for n in tasks: f(n)
+    end = max(fin, key=fin.get); path = [end]
+    while pred[path[-1]]: path.append(pred[path[-1]])
+    return fin[end], path[::-1], fin
+
+def burn_rate_alert(good, slo=0.999, windows=((1, 14.4), (6, 6.0)), step_h=1/60, min_bad=3):
+    """Multi-window burn-rate alerting (SRE): burn = error rate / (1 - slo). Alert when the burn over BOTH the long
+    window and its 1/12 short window exceeds the threshold (fast-page 1 h @ 14.4 = 2 % budget in 1 h; 6 h @ 6).
+    good: boolean per step. min_bad: also need >= min_bad bad steps in the long window (coarse 1-min SLI at 99.9 %:
+    14.4x over 1 h = 0.86 bad min, so ONE blip would page). Returns list of (window_h, first alert index or None)."""
+    g = np.asarray(good, float); bad = 1 - g; out = []
+    for w_h, thr in windows:
+        n = max(1, int(w_h / step_h)); ns = max(1, n // 12)
+        c = np.cumsum(np.r_[0, bad]); idx = np.arange(len(g))
+        lo = np.maximum(idx + 1 - n, 0); los = np.maximum(idx + 1 - ns, 0)
+        burn = (c[idx + 1] - c[lo]) / (idx + 1 - lo) / (1 - slo); burn_s = (c[idx + 1] - c[los]) / (idx + 1 - los) / (1 - slo)
+        hit = np.nonzero((burn > thr) & (burn_s > thr) & (idx + 1 >= n) & (c[idx + 1] - c[lo] >= min_bad))[0]
+        out.append((w_h, int(hit[0]) if len(hit) else None))
+    return out
+
+def time_budget(items, requirement):
+    """items: [(name, value, 'bias'|'random')] same unit. Total = sum|bias| + RSS(random) (conservative mix).
+    Returns (total, margin = requirement/total, dominant item)."""
+    b = sum(abs(v) for _, v, k in items if k == 'bias'); r = np.sqrt(sum(v * v for _, v, k in items if k == 'random'))
+    dom = max(items, key=lambda x: abs(x[1]))[0]; tot = b + r; return tot, requirement / tot, dom

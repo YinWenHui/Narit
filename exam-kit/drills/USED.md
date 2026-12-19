@@ -179,3 +179,7 @@ R60.3 data contract on load: staging → hk or reject with ALL reasons in one SQ
 R61.1 attitude knowledge budget (bias linear + random RSS): 0.15° 3σ vs worst-linear 0.17°, MATCH track resolution ~2° → 13x margin
 R61.2 detector radiator 4 W at −20 °C, 200 km: view factor to Moon 0.80; zenith 203 cm², nadir on day side impossible (plate → 117 °C)
 R61.3 OD: 5 m SMA error → along-track 1.6 km (1.0 s) after 3 days (ds = 1.5 n da t); mascon mismodelling dominates ‹U›
+- R62.1 DR restore order + critical path (data centre lost) | R62.2 SLO burn-rate alerting (freshness) | R62.3 end-to-end time uncertainty budget Moon->UTC
+R63.1 weekly p95 latency: avg of hourly p95 219 s (wrong, nights over-weighted) vs merged log-histogram rollup 112 s vs true 111 s (SQL window cumsum)
+R63.2 skewed mode (95 % OBS): planner uses idx_mode 26 ms until ANALYZE (sqlite_stat1) → idx_t 0.08 ms
+R63.3 weekly distinct active strips: sum of daily COUNT DISTINCT 2100 (wrong) vs OR of daily 2048-bit bitsets 1377 = true

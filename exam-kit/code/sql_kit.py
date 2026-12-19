@@ -246,3 +246,37 @@ WITH c AS (SELECT CAST(t/86400 AS INT) day, layer, strip, COUNT(*) n FROM hits G
 SELECT day, layer, strip, n FROM c a
 WHERE (SELECT COUNT(*) FROM c b WHERE b.day = a.day AND b.layer = a.layer AND (b.n > a.n OR (b.n = a.n AND b.strip < a.strip))) < :k
 ORDER BY day, layer, n DESC, strip;"""
+
+
+# ---- R63: mergeable log-histogram quantiles, planner stats (ANALYZE), bitmap distinct rollup ----
+import math as _m
+
+def log_bin(x, lo=1e-3, bins_per_decade=50):
+    """Log-spaced bin index (relative bin width ~ 10^(1/50)-1 = 4.7 %)."""
+    return int(_m.floor(bins_per_decade * _m.log10(max(x, lo) / lo)))
+
+def bin_value(k, lo=1e-3, bins_per_decade=50):
+    return lo * 10 ** ((k + 0.5) / bins_per_decade)
+
+HIST_DDL = "CREATE TABLE lat_hist(hour INT, bin INT, n INT, PRIMARY KEY(hour, bin)) WITHOUT ROWID"
+HIST_Q_SQL = """
+WITH h AS (SELECT bin, SUM(n) n FROM lat_hist WHERE hour BETWEEN :h0 AND :h1 GROUP BY bin),
+c AS (SELECT bin, SUM(n) OVER (ORDER BY bin) cum, SUM(n) OVER () tot FROM h)
+SELECT MIN(bin) FROM c WHERE cum >= :q * tot
+"""
+
+def plan(db, sql, params=()):
+    return [r[3] for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params)]
+
+BITMAP_SQL_NOTE = ("SQLite has no bitmap type: store a daily bitset BLOB/INT per layer and OR in Python, "
+                   "or PostgreSQL bit(n) with bit_or() aggregate; COUNT(DISTINCT) per day is not additive.")
+
+def bitset(ids, n_bits):
+    b = 0
+    for i in ids: b |= 1 << int(i)
+    return b.to_bytes((n_bits + 7) // 8, 'little')
+
+def bitset_or_count(blobs):
+    v = 0
+    for b in blobs: v |= int.from_bytes(b, 'little')
+    return bin(v).count('1')

@@ -739,3 +739,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R61.1: add biases linearly, RSS the random terms, report 3σ = bias + 3·RSS (0.15°). Thermal misalignment ST→payload dominates. Attitude error ≪ MATCH track resolution (~2° ‹U›) → attitude not the limiting error for pitch angles (R31.3).
 - R61.2: εσA(T⁴ − F·T_moon⁴) = Q + αA(albedo). At 200 km F = 0.80; day-side Moon 390 K → a nadir radiator cannot reject heat at −20 °C (net negative). Zenith-facing: 203 cm² for 4 W. ‹U› ε 0.85, α 0.2.
 - R61.3: along-track error grows linearly, ds ≈ 1.5·n·Δa·t: 5 m → 1.6 km in 3 days (= 1 s timing). I first expected 5–50 km (wrong); the real LLO limit is gravity-field mismodelling ‹U›. For particle data, 1.6 km is negligible.
+
+## R62 (stream B) architecture cycle 7, hard
+- R62.1 DR critical path: full service 21 h (keys from escrow -> DB snapshot -> ingest -> backlog replay -> L1/L2 reprocess -> archive); alarms back at 7 h, science at 19 h. OK.
+- R62.2 burn-rate alerting, 99.9 % freshness SLO on 1-min checks: budget 43 bad min/30 d. First run paged on a single random bad minute (1 h x14.4 = 0.86 bad min). Fix: min_bad=3 in long window. Now 1 h and 6 h alerts fire 2 min into the 90-min outage; naive alerting = 143 pages. Slow 0.4 % drift (burn 4x) is below both thresholds: needs a 3-day/1x ticket window.
+- R62.3 time budget: 54.9 ms total (dominant OBT->UTC correlation 50 ms), x18 margin vs 1 s, x1.8 vs 100 ms. Leap-second bug alone = 1 s: use TAI internally.
+
+## Round 63 (stream A, 19 Dec 22:25 UTC) — database, cycle 7 (harder) — solver `code/r63.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 63 | R63.1 | weekly p95 from hourly rollups | harder (cycle 7) | ~2 min | 3 | sql_kit.HIST_DDL/HIST_Q_SQL/log_bin (new) |
+| 63 | R63.2 | plan regression on a skewed column | harder | ~2 min | 3 | sql_kit.plan (new) + ANALYZE |
+| 63 | R63.3 | distinct counts across days | harder | ~1 min | 2 | sql_kit.bitset/bitset_or_count (new) |
+
+- R63.1: percentiles are not composable (nor avg of p95: nights with 20 slow samples weigh like days with 200). Store per-hour log-binned histograms (4.7 % bins) → merge by SUM(n) per bin, cumulative window → p95 112 vs 111 s. Same idea as t-digest / HDR histogram / Prometheus histograms. Compression grows with sample count.
+- R63.2: without statistics SQLite prefers equality index idx_mode (matches 95 % rows): 26 ms. ANALYZE writes sqlite_stat1 → range on t chosen: 0.08 ms (300×). Run ANALYZE / PRAGMA optimize after bulk loads; PostgreSQL autovacuum analyze; check EXPLAIN on real data distribution.
+- R63.3: COUNT(DISTINCT) per day is not additive (2100 vs 1377). Keep a composable sketch: exact bitset per day for small domains (2048 strips = 256 B), HyperLogLog for large ones.
