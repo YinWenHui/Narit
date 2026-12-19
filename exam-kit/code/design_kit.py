@@ -214,3 +214,41 @@ def storage_plan(gb_day_raw, years, versions_kept=2, replicas=2, growth_per_year
         tot += yr * (1 + versions_kept * (l1_factor + l2_factor))
         out.append((y, round(tot * replicas, 2))); rate *= 1 + growth_per_year
     return out
+
+
+# ---- R52: TCO on-prem vs cloud, quorum stale-read probability, load-shedding plan ----
+def tco(years, onprem, cloud):
+    """onprem: dict(capex, opex_y, refresh_y=None, refresh_capex=0); cloud: dict(tb0, tb_growth_y,
+    usd_tb_month, egress_tb_month, usd_egress_tb, compute_usd_month). Returns per-year cumulative lists."""
+    a, c, A, C = [], [], 0.0, 0.0
+    for y in range(1, years + 1):
+        A += (onprem['capex'] if y == 1 else 0) + onprem['opex_y']
+        if onprem.get('refresh_y') and y > 1 and (y - 1) % onprem['refresh_y'] == 0: A += onprem['refresh_capex']
+        tb = cloud['tb0'] + cloud['tb_growth_y'] * (y - 0.5)
+        C += 12 * (tb * cloud['usd_tb_month'] + cloud['egress_tb_month'] * cloud['usd_egress_tb'] + cloud['compute_usd_month'])
+        a.append(round(A)); c.append(round(C))
+    return a, c
+
+
+def quorum_stale(N, R, W, lag_mean_s, read_after_s, n=200000, seed=0):
+    import numpy as np
+    """Monte Carlo: write acked after W of N replicas; others apply after Exp(lag_mean) delay.
+    Read at read_after_s contacts R random replicas; stale if none has the write yet.
+    R + W > N -> always fresh (overlap)."""
+    rng = np.random.default_rng(seed)
+    lag = rng.exponential(lag_mean_s, (n, N)); lag.sort(axis=1)
+    lag[:, :W] = 0.0                                   # the W fastest are synchronous
+    has = lag <= read_after_s
+    pick = np.argsort(rng.random((n, N)), axis=1)[:, :R]
+    fresh = np.take_along_axis(has, pick, axis=1).any(axis=1)
+    return 1 - fresh.mean()
+
+
+def shed_plan(features, capacity):
+    """features: list of (name, priority (1 = most important), load). Keep by priority until capacity.
+    Returns (kept, shed, used)."""
+    kept, shed, used = [], [], 0.0
+    for name, pr, load in sorted(features, key=lambda f: f[1]):
+        if used + load <= capacity: kept.append(name); used += load
+        else: shed.append(name)
+    return kept, shed, used

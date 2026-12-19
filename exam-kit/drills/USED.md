@@ -146,3 +146,9 @@ R49.3 DSSD strip crosstalk matrix from single-strip events, solve → neighbour 
 R50.1 quality bitmask: L0→L1 OR-propagation, blocking vs info flags (eclipse), SQL (qf & :block)=0 → 6139 good vs naive qf==0 4652, good fraction per hour
 R50.2 8-bit VC frame counter wraps: 40 s outage (404 frames) seen as 147 by modulo; receive-time-assisted unwrap gives 407 exactly
 R50.3 hash-chained L0 manifest (h_i = sha256(h_{i-1}||sha256(file))): first mismatch at edit 6 / delete 3 / reorder 2; publish head outside archive
+R51.1 LLO station keeping: periapsis drift 5–20 km/month → 1–4 m/s per burn, 25–99 m/s/yr, 17–66 kg/yr
+R51.2 optimal Wahba (SVD ≡ q-method/QUEST) 3 weighted sensors 0.48° vs TRIAD 0.66° median
+R51.3 gravity-gradient 1.4e-4 Nm + SRP at LLO → wheels saturate 1.7 / 13 d, thruster dump 20 N s ≈ 9 g
+R52.1 8-yr TCO on-prem rack (refresh yr 6) vs cloud: low egress crosses in year 8, 20 TB/month public downloads crosses in year 3
+R52.2 3 replicas (HQ/observatory/cloud), lag Exp(2 s), read 0.5 s after write: R1W1 62 % stale, R1W2 33 %, R+W>N 0 %
+R52.3 degradation ladder by priority/load: at 50 % capacity keep L0 write, alarms, live HK; shed quicklook, L1, ML, portal, reprocessing
