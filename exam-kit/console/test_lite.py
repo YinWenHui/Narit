@@ -82,5 +82,22 @@ else:
     x = list(np.asarray(x, float)); ta = L.trapezoid(x, 20, 10, 500.); tb = pu.trapezoid(np.array(x), 20, 10, 500.)
     chk("DK trapezoid max diff", max(abs(p - q) for p, q in zip(ta, tb)), 0, 1e-6)
     ev = sorted(rng.uniform(0, 1, 200000)); chk("DK simulate_dead_time count", len(L.simulate_dead_time(ev, 2e-6)), len(ck.simulate_dead_time(ev, 2e-6)), 0)
+    import gnc_kit as gk2, pipeline_kit as pk2
+    chk("R9 cuc roundtrip", L.cuc_decode(L.cuc_encode(12345.678)), pk2.cuc_decode(pk2.cuc_encode(12345.678)), 0)
+    chk("R9 cuc bytes identical", int(L.cuc_encode(987.654321) == pk2.cuc_encode(987.654321)), 1, 0)
+    obt = list(np.arange(0, 3000, 1.0)); ert = list(1000 + np.array(obt) * (1 + 20e-6) + 1.28 + np.where(rng.random(3000) < .6, rng.uniform(0, 10, 3000), 0))
+    a1 = L.time_correlate(obt, ert, 1.28); a2 = pk2.time_correlate(obt, ert, 1.28)
+    chk("R9 time_correlate drift ppm (true 20)", a1["drift_ppm"], a2["drift_ppm"], 1e-6); chk("R9 time_correlate UTC@1500", a1["fn"](1500), float(a2["fn"](1500)), 1e-6)
+    ob = [0, 1, 2, 3, 0.5, 1.5]; er = [0, 1, 2, 3, 4, 5]; chk("R9 obt_epochs identical", int(L.obt_epochs(ob, er) == list(pk2.obt_epochs(ob, er))), 1, 0)
+    e1, e2 = L.eclipse_max_minutes(100), gk2.eclipse_max_minutes(100)
+    for i, nm in enumerate(("period", "max shadow", "beta*")): chk(f"R10 eclipse {nm}", e1[i], float(e2[i]), 1e-6)
+    qa = L.triad([0, 0, 1], [1, 0, 0], [0.3, 0.2, 0.93], [0.8, -0.5, 0.1]); qb = gk2.triad([0, 0, 1], [1, 0, 0], [0.3, 0.2, 0.93], [0.8, -0.5, 0.1])
+    chk("R10 triad angle diff deg", L.q_angle_deg(qa, list(qb)), 0, 1e-6)
+    for _ in range(50):
+        q = list(rng.normal(size=4)); q = L.q_norm(q); R = gk2.q_to_dcm(np.array(q)).tolist()
+        if L.q_angle_deg(L.q_from_dcm(R), list(gk2.q_from_dcm(np.array(R)))) > 1e-6: chk("R10 q_from_dcm", 1, 0, 0); break
+    else: chk("R10 q_from_dcm 50 random", 0, 0, 0)
+    chk("R11 event_budget", L.event_budget(7.5, 6), dk.event_budget(7.5, 6), 1e-9)
+    b1, b2 = L.backlog_drain(10, 40, 3, 100, 1), dk.backlog_drain(10, 40, 3, 100, 1); chk("R11 backlog drain days", b1["drain_days"], b2["drain_days"], 1e-12)
 L.svg_plot({"temp": [20, 21, 22, 35, 22, 21]}, "/tmp/lite_test.svg", lo=-10, hi=30, flags=[3], title="test"); print("OK  svg written /tmp/lite_test.svg")
 print(f"\n{ok} OK, {bad} BAD"); sys.exit(1 if bad else 0)

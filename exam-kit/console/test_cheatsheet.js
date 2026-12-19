@@ -7,7 +7,7 @@ const EXPECT = { 'Light time': '1.2822 s', 'ADC LSB': '122.070 µV', '2-point': 
   'Hohmann': 'total = 3.8540 km/s', 'Quaternion': 'pointing error = 4.9976°', 'CCSDS': '"apid": 257', 'Free-space': 'FSPL = 210.98 dB', 'Dead time': '22222.2 /s',
   'Link budget': 'C/N0 = 71.578 dBHz', 'Link budget ': 'margin = 6.068 dB', 'Rigidity': 'R = 0.4446 GV', 'Rigidity ': 'dE in layer = 408.9 keV', 'Geometric': '= 4.8577 cm² sr',
   'Geometric ': '12000.0 s', 'False-alarm': 'k = 5.172 σ (single) · 2.740 σ (3 consecutive)', 'Onboard NN': 'params 271', 'Onboard NN ': 'latency 9.600 µs',
-  'Store-and-forward': 'onboard buffer = 3240.0 MB', 'Store-and-forward ': 'worst alarm latency 10.517 h', 'Storage': 'total 9.287 GB', 'Doppler': 'propellant = 399.42 kg', 'Dead time ': 'paralyzable 22366.5 /s' };
+  'Store-and-forward': 'onboard buffer = 3240.0 MB', 'Store-and-forward ': 'worst alarm latency 10.517 h', 'Storage': 'total 9.287 GB', 'Doppler': 'propellant = 399.42 kg', 'Dead time ': 'paralyzable 22366.5 /s', 'Lunar orbit eclipse': 'longest shadow (β=0) 46.469 min', 'Lunar orbit eclipse ': 'battery ≥ 43.03 Wh', 'Backlog': 'drain = 34.00 days' };
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext({ offline: true }); const p = await ctx.newPage();
   const errs = []; let ext = 0; p.on('pageerror', e => errs.push(e.message)); p.on('request', r => { if (!r.url().startsWith('file:')) ext++; });

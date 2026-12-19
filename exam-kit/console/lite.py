@@ -348,5 +348,51 @@ def trapezoid(x, k, m, tau):
         dkl = x[j] - d(k, j) - d(l, j) + d(k + l, j); p += dkl; r = p + tau * dkl; s += r; out.append(s / (tau * k))
     return out
 
+# ---- R9-R13 mirrors (pipeline_kit time, gnc_kit triad/eclipse, design_kit budgets)
+def cuc_decode(b, coarse=4, fine=2):
+    return int.from_bytes(b[:coarse], "big") + int.from_bytes(b[coarse:coarse + fine], "big") / 256 ** fine
+def cuc_encode(t, coarse=4, fine=2):
+    c = int(t); f = int(round((t - c) * 256 ** fine))
+    if f == 256 ** fine: c, f = c + 1, 0
+    return c.to_bytes(coarse, "big") + f.to_bytes(fine, "big")
+def time_correlate(obt, ert, light_time=0.0, n_bins=20):
+    """OBT -> UTC: delays only ADD, so fit the lower envelope min(ERT-OBT) per OBT bin. Returns a, drift_ppm, fn."""
+    e = [x - light_time for x in ert]; lo, hi = min(obt), max(obt) + 1e-9; w = (hi - lo) / n_bins; xs, ys = [], []
+    for k in range(n_bins):
+        idx = [i for i, o in enumerate(obt) if lo + k * w <= o < lo + (k + 1) * w]
+        if idx: j = min(idx, key=lambda i: e[i] - obt[i]); xs.append(obt[j]); ys.append(e[j])
+    b, a, _ = linfit(xs, ys); return dict(a=a, drift_ppm=(b - 1) * 1e6, fn=lambda o: a + b * o)
+def obt_epochs(obt, ert, max_back=1.0, max_jump=None):
+    e = [0]
+    for i in range(1, len(obt)):
+        back = obt[i] < obt[i-1] - max_back; jump = max_jump is not None and (obt[i] - obt[i-1]) > (ert[i] - ert[i-1]) + max_jump
+        e.append(e[-1] + (back or jump))
+    return e
+def eclipse_max_minutes(alt_km, R=R_M, mu=MU_M):
+    """(period min, longest shadow min at beta=0, beta* deg above which no eclipse); cylindrical shadow."""
+    T = orbit_period_s(R + alt_km, mu); beta_star = math.degrees(math.asin(R / (R + alt_km)))
+    return T / 60, T / 60 * beta_star / 180, beta_star
+def _cross(a, b): return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
+def _unit(a): n = math.sqrt(sum(c*c for c in a)); return [c / n for c in a]
+def q_from_dcm(R):
+    tr = R[0][0] + R[1][1] + R[2][2]; c = [tr, R[0][0], R[1][1], R[2][2]]; i = c.index(max(c))
+    if i == 0: w = .5*math.sqrt(1+tr); x = (R[2][1]-R[1][2])/(4*w); y = (R[0][2]-R[2][0])/(4*w); z = (R[1][0]-R[0][1])/(4*w)
+    elif i == 1: x = .5*math.sqrt(1+2*R[0][0]-tr); w = (R[2][1]-R[1][2])/(4*x); y = (R[0][1]+R[1][0])/(4*x); z = (R[0][2]+R[2][0])/(4*x)
+    elif i == 2: y = .5*math.sqrt(1+2*R[1][1]-tr); w = (R[0][2]-R[2][0])/(4*y); x = (R[0][1]+R[1][0])/(4*y); z = (R[1][2]+R[2][1])/(4*y)
+    else: z = .5*math.sqrt(1+2*R[2][2]-tr); w = (R[1][0]-R[0][1])/(4*z); x = (R[0][2]+R[2][0])/(4*z); y = (R[1][2]+R[2][1])/(4*z)
+    q = [w, x, y, z]; return q_norm(q if w >= 0 else [-v for v in q])
+def triad(b1, b2, r1, r2):
+    """Body vectors b1 (primary, exact) + b2 (secondary) and reference directions r1, r2 -> q (body->ref), scalar first."""
+    def frame(a, b):
+        a = _unit(a); c = _unit(_cross(a, b)); return [a, c, _cross(a, c)]   # columns
+    Fr, Fb = frame(r1, r2), frame(b1, b2)
+    R = [[sum(Fr[k][i] * Fb[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    return q_from_dcm(R)
+def event_budget(rate_hz, ch_hit, bytes_hit=3, hdr=14, hk_bps=200, overhead=1.15):
+    return (rate_hz * (hdr + ch_hit * bytes_hit) * 8 + hk_bps) * overhead
+def backlog_drain(gen_per_day, capacity_per_day, outage_days, burst_factor=1.0, burst_days=0.0):
+    backlog = gen_per_day * outage_days + gen_per_day * (burst_factor - 1) * burst_days; spare = capacity_per_day - gen_per_day
+    return dict(backlog=backlog, spare_per_day=spare, drain_days=(backlog / spare if spare > 0 else float('inf')))
+
 if __name__ == "__main__":
     print(__doc__); print("functions:", ", ".join(k for k, v in dict(globals()).items() if callable(v) and not k.startswith("_") and v.__module__ == "__main__"))

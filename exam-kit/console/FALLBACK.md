@@ -8,7 +8,7 @@ Order of preference for answers: claude.ai Project (laptop) → Claude app on ph
 | claude.ai down / error | red banner, "capacity" | 1) retry once in new chat 2) Claude app on phone over cellular, same Project 3) backup assistant with MASTER-PROMPT-v2 + EXAM-PACK.md attached 🔶 if you have one 4) KIT mode | 2 min |
 | Claude usage limit | "limit reached until …" | Same as above. Prevent: new chat per 3–4 questions (short context = fewer tokens), keep chat B for code only 🔶 limits depend on your plan | — |
 | Project knowledge not used | answer ignores sheets | Attach EXAM-PACK.md directly in the chat + paste master prompt as first message | 1 min |
-| Anaconda / numpy / scipy broken | ImportError | `python3 -i console/lite.py` (stdlib only, 76 checks passed vs full + drill kits). Or Colab: upload kits | 0.5 min |
+| Anaconda / numpy / scipy broken | ImportError | `python3 -i console/lite.py` (stdlib only, 88 checks passed vs full + drill kits). Or Colab: upload kits | 0.5 min |
 | matplotlib missing | ImportError | `lite.svg_plot(...)` → open .svg in browser; or telemetry_viewer.html (offline) | 0.5 min |
 | astropy/photutils missing | ImportError in astro_kit | `pip install astropy photutils` (needs internet) or `lite.dominant_period` for light curves; describe method for FITS | 1 min |
 | C# / dotnet missing | `dotnet: not found` | Write the C# from S7 sheet / TmKit.cs by reading; logic mirrors lite.py functions | — |
@@ -18,6 +18,6 @@ Order of preference for answers: claude.ai Project (laptop) → Claude app on ph
 | Browser blocks local file JS | buttons do nothing in cheatsheet.html | Open in another browser (Chrome ↔ Safari); it uses no external files | 0.5 min |
 
 ## Offline assets (all single files, no install)
-- `console/cheatsheet.html` — router, 20 calculators, master prompt, runbook, full EXAM-PACK with search. Laptop + phone.
-- `console/lite.py` — stdlib Python: parse, stats, anomaly flags, SVG plot, CCSDS decode/CRC, calibration, Poisson, metrics/AUC, light time/ADC/FSPL, quaternion/orbit/Hohmann, period finder; drill-kit mirrors: link budget, rigidity, Bethe dE, geometric factor, dead time (both models), counting time, false-alarm threshold, N-of-M, Kalman, xcorr lag, MLP budget, int8 quantize, store-forward, FMEA, retention, min-max decimate, trapezoid shaper.
+- `console/cheatsheet.html` — router, 22 calculators, master prompt, runbook, full EXAM-PACK with search. Laptop + phone.
+- `console/lite.py` — stdlib Python: parse, stats, anomaly flags, SVG plot, CCSDS decode/CRC, calibration, Poisson, metrics/AUC, light time/ADC/FSPL, quaternion/orbit/Hohmann, period finder; drill-kit mirrors: link budget, rigidity, Bethe dE, geometric factor, dead time (both models), counting time, false-alarm threshold, N-of-M, Kalman, xcorr lag, MLP budget, int8 quantize, store-forward, FMEA, retention, min-max decimate, trapezoid shaper, CUC time + OBT→UTC correlation, reboot epochs, TRIAD, lunar eclipse, event budget, backlog drain.
 - `code/telemetry_viewer.html`, `code/live_dashboard.html`, `code/attitude_viewer.html` — offline. `three_orbit.html` needs internet.
