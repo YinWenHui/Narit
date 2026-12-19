@@ -22,3 +22,5 @@
 - R16 (19 Dec 16:00 UTC): pipeline_kit BitWriter/BitReader/pack_events/unpack_events, tmkit fit_track/best_track, stream_kit TcVerifier. Tested by drills/code/r16.py.
 | 17 | code/tm_decoder.html (NEW) | worker decode + CRC + gaps + dedupe, IndexedDB, brushing | drills/code/r17_test.js: matches pipeline_kit.ingest on 618 packets, reload persistence, brush; 0 JS errors |
 - R18 (19 Dec 16:15 UTC): tmkit poisson_cusum, peer_ratio_flags (per-ch baseline before cross-ch median; trailing mean + warm-up), layer_consistency. Tested by drills/code/r18.py. Note: quiet rate ≈ 1 ev/s (audit) supersedes R11.2's 7.5 ev/s.
+| 19 | code/pulse_kit.py | ADDED calib_fit (effective variance, cov, AIC), energy_unc, fit_moyal, temp_gain_correct | r19.py asserts (slope within 0.03 %/degC, MPV < 0.5 keV) |
+- R20 (19 Dec 16:25 UTC): pipeline_kit DecoderRegistry; sql_kit COMPLETENESS_SQL, RELEASE_GATE_SQL, LINEAGE_SQL. Tested by drills/code/r20.py.

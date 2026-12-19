@@ -393,3 +393,22 @@ def unpack_events(blob: bytes):
         r = BitReader(body); r.read(16); r.read(8); t = r.read(32)
         ev.append((t, [(r.read(4), r.read(4), r.read(14)) for _ in range(nh)])); st['ok'] += 1; i += L + 1
     return ev, st
+
+
+# ---------------------------------------------------------------- schema evolution (drill R20.1)
+class DecoderRegistry:
+    """Decode HK whose layout changes with payload firmware. Key = (apid, layout id) where the layout id is a byte
+    in the data field (preferred) or else chosen by OBT effective-from. Unknown layout or wrong length -> quarantine
+    (keep raw bytes + reason), never drop: decode later when the ICD arrives. fmt = struct format, names = fields."""
+    def __init__(self): self.reg = {}
+    def add(self, apid, layout, fmt, names, scale=None):
+        assert struct.calcsize(fmt) and len(names) == len(struct.unpack(fmt, bytes(struct.calcsize(fmt))))
+        self.reg[(apid, layout)] = (fmt, names, scale or {})
+    def decode(self, apid, data: bytes):
+        layout = data[0]; k = (apid, layout)
+        if k not in self.reg: return None, f'unknown layout {layout}'
+        fmt, names, sc = self.reg[k]; n = struct.calcsize(fmt)
+        if len(data) - 1 != n: return None, f'length {len(data)-1} != {n}'
+        v = dict(zip(names, struct.unpack(fmt, data[1:])))
+        for f, (a, b) in sc.items(): v[f] = a * v[f] + b
+        v['layout'] = layout; return v, None

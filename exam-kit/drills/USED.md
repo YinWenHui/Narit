@@ -50,3 +50,9 @@ R17.3 linked brushing plot→table, UTC + Bangkok display
 R18.1 1 ev/s trigger rate -30 %: Gaussian z on 10-s bins vs Poisson LLR CUSUM, h for 30 d no FA
 R18.2 16 SiPM bias currents: peer-ratio (per-ch baseline then cross-ch median) catches +1 %/day drift
 R18.3 rate jump real (all layers, shares kept) vs one noisy layer: chi2 of layer shares
+R19.1 Pu/Am/Cm 3-line weighted calibration, lin vs quad AIC, sigma_E inside vs extrapolated
+R19.2 in-flight MIP Moyal/Landau MPV precision vs time at ~1 trigger/s
+R19.3 gain vs temperature over lunar orbit: T-binned MPV fit, -0.2 %/degC, corrected width
+R20.1 firmware update changes HK layout: (apid, layout byte) decoder registry + quarantine table
+R20.2 daily completeness from seq span (unwrapped) + release gate 99 % or 7 days flagged (SQL)
+R20.3 lineage SQL: L2 products that used bad calib v3 strip 7 in a time range

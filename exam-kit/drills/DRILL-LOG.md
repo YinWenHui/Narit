@@ -226,3 +226,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R18.3 (6 pts)** Count rate jumps ×10. Real solar particle event or a noisy layer?
 - Answer ‹V›: compare per-layer shares to quiet shares, Pearson χ² dof 6: SEP p = 0.68 (shares kept), noisy L3 χ² = 4276, p ≈ 0, largest pull L3. Caveat ‹U›: a soft SEP spectrum also shifts shares toward the upper layers, so use the coincidence-required rate (≥ 2 layers) as the physical rate and single-layer rate as the noise monitor.
 - Lesson R18: low counts → Poisson likelihood, not Gaussian z; many identical channels → compare to peers, not to fixed limits; always check edge/warm-up and rank effects in your own detector.
+| 19 | R19.1 | detector: 3-line weighted calibration, lin vs quad, energy uncertainty | harder (cycle 2) | ~3 min | 3 | pulse_kit.calib_fit/energy_unc (new) |
+| 19 | R19.2 | detector: in-flight MIP (Landau/Moyal) calibration at ~1 trigger/s | harder | ~2 min (1 text fix) | 2 | pulse_kit.fit_moyal (new) |
+| 19 | R19.3 | detector: gain vs temperature over lunar orbit, bin-fit-correct | harder | ~2 min | 2 | pulse_kit.temp_gain_correct (new) |
+
+## Round 19 (19 Dec 16:09 UTC) detector signals cycle 2, harder — solver `code/r19.py` (lunar orbit, quiet trigger ~1/s)
+**R19.1 (10 pts)** Three alpha lines (Pu-239 5.157, Am-241 5.486, Cm-244 5.805 MeV; energies from memory ‹U› check NNDC) at ADC 2055.2 ± 0.3, 2186.1 ± 0.25, 2313.9 ± 0.4. Fit the calibration, decide linear vs quadratic, and give the energy uncertainty at ADC 2186 and ADC 1000.
+- Answer ‹V›: weighted LSQ with effective variance (σ_E = gain·σ_ADC). Linear: gain 0.0025061 MeV/ADC, offset 0.0069 MeV, χ²/dof 1.59/1, AIC 5.59; quadratic has 0 dof (χ² = 0 means nothing), AIC 6.00 → keep linear. σ_E = 0.44 keV at ADC 2186 (inside the lines) but 5.5 keV at ADC 1000 and 8 keV at ADC 400 (extrapolation; quadratic 167 keV). For non-linearity: ≥ 4 lines or a test-pulse scan over full range.
+**R19.2 (8 pts)** In lunar orbit the quiet trigger rate is ~1/s, mostly GCR. How do you check the energy scale in flight, and how long does it take?
+- Answer ‹V›: use minimum-ionizing particles: energy loss in thin Si follows a Landau (Moyal approx.), MPV ~84 keV for ~300 µm (assumed ‹U›). With 60 % clean MIPs: 30 min → MPV ± 0.28 %, 2 h (one orbit) → ± 0.12 %, 8 h → ± 0.07 % (statistical). Real limit = systematics (temperature, threshold, path length/angle → use track angle or coincidence cut).
+**R19.3 (8 pts)** Detector temperature swings ±25 °C over each 117.8-min orbit (assumed) and gain changes −0.2 %/°C. Show the effect and correct it.
+- Answer ‹V›: bin MIPs by temperature (8 bins), fit MPV per bin, linear fit position vs T → −0.201 %/°C (true −0.200), rescale each event to T_ref = 10 °C → summed spectrum width 127 → 119.6 ADC (true 120). Onboard alternative: temperature-compensated bias/gain table uplinked from this fit.
+- Lesson R19: in flight there's no source; calibration = physics peaks (MIP) + temperature model + uncertainty bands, and never trust a fit with 0 degrees of freedom.
+| 20 | R20.1 | pipeline: HK layout change, decoder registry + quarantine | harder (rot 2) | ~3 min | 3 | pipeline_kit.DecoderRegistry (new) |
+| 20 | R20.2 | pipeline: completeness + release gate SQL | harder (rot 2) | ~3 min | 4 | sql_kit COMPLETENESS_SQL/RELEASE_GATE_SQL (new) |
+| 20 | R20.3 | pipeline: lineage SQL L2→L1→calib | harder (rot 2) | ~2 min | 3 | sql_kit LINEAGE_SQL (new) |
+
+## Round 20 (19 Dec 16:17 UTC, stream B) pipeline rotation 2 — solver `code/r20.py`
+**R20.1 (8 pts)** A payload firmware update adds two HK fields (same APID). Old and new packets both arrive (re-deliveries). Decode both and don't lose anything unknown.
+- Answer ‹V›: layout id byte in the data field (ask for it in the ICD; else OBT effective-from table); registry keyed (apid, layout) → struct format + field names + scale. Unknown layout or wrong length → quarantine table (raw hex + reason), re-decode later. Test: 6 decoded (layouts 1, 2: HV 100.0 V, T 21.6 °C), 2 quarantined ('unknown layout 3', 'length 5 != 9').
+**R20.2 (12 pts)** Science packets ~1/s (quiet trigger ≈ 1 ev/s). Some passes arrive days late. Decide each day whether daily L2 can be released.
+- Answer ‹V›: completeness per APID per day = received / (max useq − min useq + 1) with an unwrapped seq (epoch × 16384 + seq). Normal 99.8 %; day 3 science 96.0 % (missed pass). Gate: release if all APIDs ≥ 99 %; else hold; after 7 days release flagged + reprocess when late data come (version bump). On 03-05: day 3 hold; on 03-12: release_flagged. Caveat: losses at the day edges are invisible to the span → use the previous day's last seq as the start.
+**R20.3 (10 pts)** Calibration v3 for strip 7 was wrong between t0 and t1. Which published products must be corrected?
+- Answer ‹V›: provenance tables l1.calib_id, l2_inputs(l2_id, l1_id); one query joins bad calib → L1 → L2: flux_day1 (78 bad inputs) and flux_day2 (31), both published → reprocess + erratum. Same idea in a data catalogue (software version, L0 file hash, calib version per product).
+- Lesson R20: rotation-2 pipeline marks = change over time (firmware layouts, late data, wrong calib) handled by versioning, quarantine, completeness gates and lineage, not by deleting or overwriting.
