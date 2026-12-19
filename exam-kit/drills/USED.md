@@ -113,3 +113,9 @@ R38.3 bias-voltage noise doubles: rolling MAD-of-diff ratio detects at 47.98 h; 
 R39.1 unfold proton spectrum from BGO deposit with punch-through: 1-D degenerate, + bottom-layer flag → Bayes 4 it 7 %
 R39.2 dE/dx 4 DSSD layers Landau tails: truncated mean (drop max) 11.1 σ vs mean 9.7 σ p/He
 R39.3 SiPM/BGO pulse timing: leading-edge walk 1.0 ns spread vs CFD 30 % 0.13 ns
+R40.1 firmware changes HK layout: versioned packet definitions (MIB/XTCE-like) chosen by packet OBT not receive time; length guard; same-length reorder = silent garbage → fmt_ver in sec header
+R40.2 SQLite ingest commit per row 1.8k rows/s vs batch 100 126k vs 10k 923k rows/s; 30-day 1 Hz backlog 25 min vs <1 s
+R40.3 bad calib v3 → recursive CTE over lineage (diamond, UNION dedupe): L1/L2 days 3-5 + monthly L3, not weekly QL
+R41.1 beta angle over a year, polar LLO 200 km: ±89°, max eclipse 45 min, 107 full-sun days in 2 seasons
+R41.2 PD slew gains from wn/zeta (kp=I wn², kd=2ζwnI) vs sim; torque saturation → 68 % overshoot
+R41.3 solar panel orbit-avg factor vs beta: body-fixed zenith vs 1-axis vs 2-axis

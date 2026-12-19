@@ -220,3 +220,37 @@ def pitch_angle(dir_body, q_body_to_inertial, b_inertial):
     angle to B. dir_body = direction the particle MOVES (if you have the look direction, negate it)."""
     v = q_rotate(q_body_to_inertial, np.asarray(dir_body, float)); b = np.asarray(b_inertial, float)
     c = np.dot(v, b) / (np.linalg.norm(v) * np.linalg.norm(b)); return float(np.degrees(np.arccos(np.clip(c, -1, 1))))
+
+
+# ---------------------------------------------------------------- drill R41 helpers
+def beta_series(days, inc_deg=90.0, raan0_deg=0.0, raan_rate_deg_day=0.0, eps_deg=1.54):
+    """Sun beta angle of a lunar orbit over `days`: Sun direction rotates 360 deg/yr (~0.9856 deg/day) in the
+    ecliptic; Moon equator tilted eps (1.54 deg) to the ecliptic (ignored precession). Orbit normal from inc/RAAN
+    in the Moon equatorial frame. Returns beta in deg (array)."""
+    d = np.arange(days); lam = np.radians(0.9856 * d); e = np.radians(eps_deg)
+    s = np.stack([np.cos(lam), np.sin(lam) * np.cos(e), -np.sin(lam) * np.sin(e)], 1)   # Sun in Moon-equator frame
+    i = np.radians(inc_deg); O = np.radians(raan0_deg + raan_rate_deg_day * d)
+    h = np.stack([np.sin(i) * np.sin(O), -np.sin(i) * np.cos(O), np.full_like(O, np.cos(i))], 1)
+    return np.degrees(np.arcsin(np.clip((s * h).sum(1), -1, 1)))
+
+def pd_slew(angle_deg, I, kp, kd, tmax, dt=0.05, t_end=300):
+    """Single-axis rigid body + reaction wheel PD: tau = clip(-kp*err - kd*rate, +-tmax). Returns t, theta(deg), tau."""
+    n = int(t_end / dt); th = np.zeros(n); w = 0.0; x = 0.0; tg = np.radians(angle_deg); tau = np.zeros(n)
+    for k in range(n):
+        u = np.clip(-kp * (x - tg) - kd * w, -tmax, tmax); w += u / I * dt; x += w * dt; th[k] = x; tau[k] = u
+    return np.arange(n) * dt, np.degrees(th), tau
+
+def pd_gains(I, wn, zeta=0.7):
+    """Second-order design: kp = I wn^2, kd = 2 zeta wn I; settling (2 %) ~ 4/(zeta wn); overshoot exp(-pi z/sqrt(1-z^2))."""
+    return I * wn ** 2, 2 * zeta * wn * I, 4 / (zeta * wn), np.exp(-np.pi * zeta / np.sqrt(1 - zeta ** 2))
+
+def panel_energy_factor(beta_deg, mode='fixed_orbit_normal_perp', n=720):
+    """Orbit-averaged cos(sun incidence) on a solar panel over the SUNLIT part of the orbit (eclipse removed by caller).
+    'body_fixed_zenith': panel normal = zenith (nadir-pointing s/c); 'one_axis': rotates about orbit normal to
+    track the Sun -> cos(beta); 'two_axis': 1."""
+    b = np.radians(beta_deg); u = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    sun = np.array([np.cos(b), 0, np.sin(b)])                     # orbit frame: x toward Sun's projection, z orbit normal
+    if mode == 'one_axis': return float(np.cos(b))
+    if mode == 'two_axis': return 1.0
+    zen = np.stack([np.cos(u), np.sin(u), np.zeros_like(u)], 1); c = zen @ sun
+    return float(np.mean(np.clip(c, 0, None)))

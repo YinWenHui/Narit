@@ -484,3 +484,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R39.3 (8 pts)** Time-stamp BGO/SiPM pulses with amplitudes 0.1–1.0 to < 1 ns.
 - Answer ‹V›: leading edge at fixed threshold: walk −3.1 ns per unit amplitude, spread 1.01 ns (0.4–6.5 ns); constant fraction 30 % (time at 0.3·max, interpolated): spread 0.13 ns, no walk; jitter = noise / slope at the crossing. Digital CFD form y = f·x(t) − x(t−d) also in the kit.
 - Lesson R39: cycle-4 signals = check observability (rank of the response) before fitting, test with truth ≠ prior, robust estimators for heavy tails, walk-free timing.
+
+## Round 40 (stream A, 19 Dec 19:44 UTC) — pipeline design, cycle 4 (harder) — solver `code/r40.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 40 | R40.1 | firmware update changes HK packet layout | harder (cycle 4) | ~3 min (1 kit guard) | 4 | pipeline_kit.load_defs/decode_versioned (new) |
+| 40 | R40.2 | backlog ingest: commit per row vs batched | harder | ~1 min | 2 | pipeline_kit.bench_batches (new) |
+| 40 | R40.3 | bad calibration → reprocess list via lineage | harder | ~2 min | 3 | sql_kit.LINEAGE_DDL/AFFECTED_SQL (new) |
+
+- R40.1: definition table (apid, fmt_ver, valid_from/to, field, pos, width, a, b); select by packet OBT. Playback packet OBT 995 received at 1600: by receive time → v2 on v1 bytes. Fix: unpack_bits raised "negative shift" → added explicit length check ("needs 5 B, packet has 4 B"). Same-length reorder passes silently (temp +10 instead of −10) → put fmt_ver in the secondary header / validity check.
+- R40.2: file-backed SQLite: 1 758 rows/s per-row commit vs 125 600 (100) vs 923 000 (10 000). 30-day 1 Hz backlog: 25 min vs < 1 s. Commit = fsync; batch per packet file / per N s.
+- R40.3: WITH RECURSIVE over lineage(child,parent), UNION dedupes diamond (L2 reads calib directly too) → L1/L2 days 3–5 + L3 month; week-10 quicklook (days 6–7) untouched. Store code sha + calib version per product.
+| 41 | R41.1 | spacecraft: beta angle year + eclipse seasons | harder (cycle 4) | ~3 min | 3 | gnc_kit.beta_series (new) |
+| 41 | R41.2 | spacecraft: PD slew design + saturation | harder (cycle 4) | ~3 min | 4 | gnc_kit.pd_gains/pd_slew (new) |
+| 41 | R41.3 | spacecraft: panel energy factor vs beta | harder (cycle 4) | ~2 min | 3 | gnc_kit.panel_energy_factor (new) |
+
+## Round 41 (19 Dec 19:51 UTC, stream B) spacecraft basics cycle 4 — solver `code/r41.py`
+**R41.1 (10 pts)** For a ~200 km polar lunar orbit, how do eclipses and thermal load change over a year?
+- Answer ‹V calc, RAAN fixed ‹U››: orbit plane ~fixed inertially, Sun moves 0.986°/day → β sweeps −89…+89° per year. Period 127.5 min; β* = 63.7° (no eclipse above); max eclipse 45.2 min/orbit at β ≈ 0; 107 full-sun days/yr in 2 seasons. Battery sized for β ≈ 0 (longest eclipse every orbit), radiators for |β| → 90° (constant Sun, hottest); MATCH survival heaters matter at β ≈ 0 ‹U›. Lunar eclipses (Earth shadow, hours) are extra worst cases.
+**R41.2 (10 pts)** Design a PD attitude controller for a 30° slew (I = 300 kg·m² assumed) and explain what wheel torque saturation does.
+- Answer ‹V›: kp = Iωn², kd = 2ζωnI; ts ≈ 4/(ζωn), OS = e^(−πζ/√(1−ζ²)) = 4.6 % at ζ = 0.7. ωn 0.05: predicted 114 s / 4.6 %, sim 119 s / 4.6 % (0.39 Nm peak). ωn 0.2: 29 s predicted, sim 35 s, torque hits 1 Nm limit. ωn 0.2 with 0.05 Nm limit: 68 % overshoot, not settled in 300 s → linear design invalid when saturated; shape the reference (rate-limited / bang-bang, R21.3) or lower gains.
+**R41.3 (8 pts)** Compare body-fixed, 1-axis and 2-axis solar panels over β.
+- Answer ‹V›: orbit-average cos factor (eclipse included): β 0: zenith-fixed 0.32, 1-axis 0.65, 2-axis 0.65; β 60: 0.16 / 0.42 / 0.85; β 80: 0.06 / 0.17 / 1.00. 1-axis loses cos β at high β → yaw-flip or 2-axis drive; size array for the worst β of the mission.
+- Lesson R41: spacecraft cycle 4 = seasonal geometry (β), control design checked against actuator limits, power vs pointing strategy.
