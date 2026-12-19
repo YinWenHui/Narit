@@ -207,3 +207,9 @@ R70.3 nondeterministic L1 checksum from worker-count-dependent float sum order; 
 R71.1 attitude at 1 Hz events from 8-s quaternion packets during 1°/s slew: q/−q sign flips → 30.7° error; sign-fixed linear 0.0006°, slerp ~0
 R71.2 Moon inside Earth magnetotail: tail half-width 20/30/40 R_E → 3.2/4.9/6.8 days per lunation around full Moon ‹U›
 R71.3 star tracker in LLO: Moon (63.7° + 25°) never limits; Sun sweeps orbit plane → 19 % blind at β 0 unless tilted ≥ 45° toward anti-Sun orbit normal (flip with β sign)
+R72.1 fault tree "no data >24 h" with minimal cut sets: beta=0.1 common cause on server pair 1.0e-3 vs independent 8.1e-5 (x12), P(top) x1.9
+R72.2 CTMC active/standby with failover coverage: c=0.95 + 4 h manual = 50 min/yr vs c=1 1.8 min/yr; single server 972 min/yr
+R72.3 BKK/PEK partition 6 h at 1 ev/s: LWW register loses 10746/21600, G-counter CRDT exact; ordered data -> single writer per APID
+R73.1 operator logbook 200k entries: FTS5 porter "ramp AND stop" finds "ramping … stopped" in 3 ms (bm25) vs LIKE 32 ms; phrase LIKE misses
+R73.2 write skew booking overlapping CAL mode: autocommit check-then-insert → 2 overlapping rows; DEFERRED → BUSY on upgrade, 1 row; IMMEDIATE → 1 row clean
+R73.3 300 HK channels at mixed cadence: wide table 31 % filled (NULLs), long/EAV with PK(ch,t) one-channel query 0.009 vs 0.12 ms, no DDL per channel

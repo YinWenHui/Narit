@@ -824,3 +824,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R71.1: telemetry may send q or −q (same attitude); interpolating across a sign flip passes near zero → 30.7° error. Fix: enforce dot(q_i, q_{i−1}) > 0, then slerp (exact for constant-rate slew) or normalised linear (0.0006° at 8° steps).
 - R71.2: tail as cylinder of half-width W at 60.3 R_E → ±asin(W/60.3) around full Moon: 3–7 days per month ‹U›. Flag these periods (plasma-sheet electrons) before comparing quiet-time rates.
 - R71.3: first model asserted Moon blocks at tilt 60° — wrong: boresight only needs > 88.7° from nadir. The real limit is the Sun, which sweeps the orbit plane once per orbit: tilting in-plane (toward velocity) doesn't help (19.3 % at β 0); tilting ≥ 45° toward the orbit normal away from the Sun → 0 % at all β; needs a yaw flip when β changes sign. ‹U› exclusion angles 25°/35°.
+
+## R72 (stream B) architecture cycle 8, harder
+- R72.1 fault tree, rare-event approximation vs exact inclusion-exclusion: the redundant ingest pair looks like 8e-5, but a beta=0.1 common cause makes it 1e-3, the largest cut set, so P(top) roughly doubles. Fix with separate power/room and diverse patch days.
+- R72.2 CTMC with coverage: a redundant pair is 1.8 min/yr at perfect failover, 50 min/yr at c=0.95 with 4 h manual recovery, and 196 min/yr at c=0.8. Downtime is about lam(1-c)T_manual, so testing failover and fast paging matter more than another spare.
+- R72.3 a last-write-wins register drops about half the events after a partition; a G-counter (per-site slots, max merge) is exact. Science data itself goes to a single writer per APID plus replay, not to a CRDT.
+
+## Round 73 (stream A, 19 Dec 23:35 UTC) — database, cycle 8 (harder) — solver `code/r73.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 73 | R73.1 | full-text search of operator logbook | harder (cycle 8) | ~2 min | 3 | sql_kit.FTS_DDL/FTS_SEARCH_SQL (new) |
+| 73 | R73.2 | write skew on mode bookings | harder | ~3 min (1 kit extension) | 4 | sql_kit.SCHED_DDL/book_mode (new) |
+| 73 | R73.3 | long (EAV) vs wide HK table | harder | ~2 min | 3 | — |
+
+- R73.1: FTS5 external-content table + trigger; porter stemming matches ramping/stopped from "ramp AND stop"; bm25 ranking; 10× faster than double LIKE scan and finds what a phrase LIKE misses.
+- R73.2: check overlap then insert = race. Autocommit (typical app code / PostgreSQL READ COMMITTED) → both bookings stored. SQLite single-writer: DEFERRED fails one at lock upgrade (SQLITE_BUSY → app must retry), IMMEDIATE serialises cleanly. PostgreSQL: EXCLUDE USING gist (tstzrange &&) or SERIALIZABLE + retry. First version had no autocommit case so the anomaly never showed → added it.
+- R73.3: per-channel cadences make a wide table mostly NULL (31 % filled) and need ALTER TABLE per new channel; long table with PRIMARY KEY(ch, t) WITHOUT ROWID is faster for one-channel plots. Wide (or pivot view) for fixed-rate packets decoded together. TSDBs store long internally.

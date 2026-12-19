@@ -291,3 +291,46 @@ def time_budget(items, requirement):
     Returns (total, margin = requirement/total, dominant item)."""
     b = sum(abs(v) for _, v, k in items if k == 'bias'); r = np.sqrt(sum(v * v for _, v, k in items if k == 'random'))
     dom = max(items, key=lambda x: abs(x[1]))[0]; tot = b + r; return tot, requirement / tot, dom
+
+# --- drill R72 (architecture cycle 8): fault tree w/ common cause, Markov availability w/ coverage, CRDT merge ---
+def fault_tree(cut_sets, p):
+    """Top-event probability from minimal cut sets (rare-event approx + exact by inclusion-exclusion if <= 12 sets).
+    cut_sets: list of sets of basic-event names; p: {event: probability}. Returns (rare_approx, exact, ranked [(set, prob)])."""
+    from itertools import combinations
+    from math import prod
+    cs = [frozenset(c) for c in cut_sets]; pc = [(c, prod(p[e] for e in c)) for c in cs]
+    rare = sum(v for _, v in pc); exact = None
+    if len(cs) <= 12:
+        exact = 0.0
+        for k in range(1, len(cs) + 1):
+            for comb in combinations(cs, k): exact += (-1) ** (k + 1) * prod(p[e] for e in frozenset().union(*comb))
+    return rare, exact, sorted(pc, key=lambda x: -x[1])
+
+def beta_factor(p_total, beta):
+    """Common-cause split: independent part (1-beta) p, common-cause part beta p (fails all redundant units)."""
+    return (1 - beta) * p_total, beta * p_total
+
+def markov_standby(lam, mu, coverage, mu_manual=None):
+    """Active/standby pair, failure rate lam each (active only), repair mu, failover succeeds with prob coverage;
+    uncovered failure -> service down until manual recovery mu_manual (default mu).
+    States: 0 both ok, 1 one failed (serving), 2 down (both failed), 3 down (uncovered, failover failed).
+    Returns (availability, downtime min/yr, state probs)."""
+    import numpy as np
+    mm = mu if mu_manual is None else mu_manual
+    Q = np.zeros((4, 4))
+    Q[0, 1] = lam * coverage; Q[0, 3] = lam * (1 - coverage)
+    Q[1, 0] = mu; Q[1, 2] = lam
+    Q[2, 1] = mu
+    Q[3, 1] = mm
+    np.fill_diagonal(Q, -Q.sum(1))
+    A = np.vstack([Q.T, np.ones(4)]); b = np.r_[np.zeros(4), 1]
+    pi = np.linalg.lstsq(A, b, rcond=None)[0]; av = pi[0] + pi[1]
+    return av, (1 - av) * 525960, pi
+
+class GCounter:
+    """CRDT grow-only counter: per-site slots, merge = element-wise max (commutative, idempotent, associative)."""
+    def __init__(self, site): self.site, self.c = site, {}
+    def inc(self, n=1): self.c[self.site] = self.c.get(self.site, 0) + n
+    def merge(self, other):
+        for k, v in other.c.items(): self.c[k] = max(self.c.get(k, 0), v)
+    def value(self): return sum(self.c.values())
