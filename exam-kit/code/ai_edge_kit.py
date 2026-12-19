@@ -239,3 +239,38 @@ def group_permutation_importance(model, X, y, groups, score, n_rep=5, seed=0):
             drops.append(base - score(y, model.predict(Xp)))
         out[g] = float(np.mean(drops))
     return out
+
+# --- drill R66 (AI cycle 7): noisy labels, sim->flight covariate shift, unsupervised population count ---
+def confident_learning(X, y, make_model, cv=5, seed=0):
+    """Find likely label errors (Northcutt confident learning, simple form): out-of-fold probabilities, per-class
+    threshold t_k = mean p_k over samples labelled k; flag i if some other class j has p_j >= t_j and p_j > p_y.
+    Returns (flag mask, estimated noise rate)."""
+    import numpy as np
+    from sklearn.model_selection import cross_val_predict
+    P = cross_val_predict(make_model(), X, y, cv=cv, method='predict_proba')
+    K = P.shape[1]; t = np.array([P[y == k, k].mean() for k in range(K)])
+    above = P >= t; above[np.arange(len(y)), y] = False
+    other = np.where(above, P, -1).max(1)
+    flag = other > P[np.arange(len(y)), y]
+    return flag, flag.mean()
+
+def shift_weights(X_src, X_tgt, make_clf, clip=20.0):
+    """Covariate shift: train domain classifier (src=0, tgt=1); w(x) = p/(1-p) * n_src/n_tgt (clipped).
+    Also returns effective sample size (sum w)^2 / sum w^2 and the domain AUC (0.5 = no shift)."""
+    import numpy as np
+    from sklearn.model_selection import cross_val_predict
+    from sklearn.metrics import roc_auc_score
+    X = np.vstack([X_src, X_tgt]); d = np.r_[np.zeros(len(X_src)), np.ones(len(X_tgt))]
+    p = cross_val_predict(make_clf(), X, d, cv=5, method='predict_proba')[:, 1]
+    ps = np.clip(p[:len(X_src)], 1e-6, 1 - 1e-6)
+    w = np.minimum(ps / (1 - ps) * len(X_src) / len(X_tgt), clip)
+    return w, w.sum()**2 / (w**2).sum(), roc_auc_score(d, p)
+
+def gmm_bic_select(X, kmax=6, seed=0):
+    """Choose number of populations by BIC with full-covariance GMMs. Returns (best_k, {k: bic}, model)."""
+    from sklearn.mixture import GaussianMixture
+    bic = {}; best = None
+    for k in range(1, kmax + 1):
+        g = GaussianMixture(k, covariance_type='full', n_init=3, random_state=seed).fit(X); bic[k] = g.bic(X)
+        if best is None or bic[k] < bic[best[0]]: best = (k, g)
+    return best[0], bic, best[1]

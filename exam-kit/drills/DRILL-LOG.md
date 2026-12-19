@@ -771,3 +771,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R65.1: contrast = (L1+0.05)/(L2+0.05) with sRGB relative luminance; text needs ≥ 4.5, icons/graphics ≥ 3. Red #c62828 on #1e1e1e = 2.97 (fails even graphics) → lighter red for text, or white text on red badge (5.6). Combine with R35.3 colour-blind check + icon/shape, never colour alone.
 - R65.2: level k = min/max over 2^k samples; choose coarsest level with ≤ 2000 buckets → full 4 M range uses level 12 (1024 pts), spike = 9 visible at every zoom, query < 1 ms. Fix: level 0 copied the raw array → share it (extra memory 2× raw, not 4×).
 - R65.3: uniform grid (16 px cells), search cells within 5 px radius. String keys "i,j" gave 9×; numeric key i*65536+j → 14×, identical results. Rebuild grid on zoom/pan (or index in data space).
+
+## R66 (stream B) AI cycle 7, harder
+- R66.1 confident learning (out-of-fold proba + per-class thresholds): noise estimate 7.7 % vs true 8 %, flag precision about 79 %, recall 76 % (limited by class overlap). First assert precision > 0.8 failed. Retraining without flagged rows gives no accuracy gain: boosted trees are robust to symmetric noise, so the value is the cleaned label list.
+- R66.2 importance weighting from a domain classifier: the weighted sim-holdout accuracy is closer to the true flight accuracy than the plain holdout. This only covers covariate shift; a new class (heavy ions) needs an OOD gate.
+- R66.3 GMM + BIC: expected 3 populations, got k=2. The rare 3 % electron band merges with protons and purity 0.975 hides it. Lesson: unsupervised k undercounts rare species; use physics features, sim templates or expected rates.
+
+## Round 67 (stream A, 19 Dec 22:53 UTC) — coding (Python), cycle 7 (harder) — solver `code/r67.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 67 | R67.1 | streaming median/p95 in O(1) memory | harder (cycle 7) | ~3 min | 3 | onboard_kit.P2Quantile (new) |
+| 67 | R67.2 | async pipeline, backpressure, clean shutdown, error path | harder | ~2 min | 4 | onboard_kit.bounded_pipeline (new, TaskGroup) |
+| 67 | R67.3 | float32 accumulation stall | harder | ~1 min | 2 | onboard_kit.kahan_sum_f32 (new) |
+
+- R67.1: P² keeps 5 markers and adjusts them with a parabolic (fallback linear) formula: lognormal median 0.998 = exact, p95 5.154 vs 5.162. For ties in integer counts it returns the tie value. Use when you can't store samples onboard (alt: fixed log histogram, R27.1).
+- R67.2: one task per stage, asyncio.Queue(maxsize) → backpressure; STOP sentinel flows through all stages so nothing hangs; asyncio.TaskGroup (3.11+) cancels siblings on first error and raises ExceptionGroup (catch with except*). 9 896 = 10 000 − 104 dropped, order kept.
+- R67.3: float32 has 24-bit mantissa: 16 777 216 + 1 = 16 777 216 → yearly total stuck at 2^24. numpy sum is pairwise (exact here), Kahan exact; best: integer counters (uint32/uint64) for counts, float only for derived rates. C#: same with float; use long / decimal.

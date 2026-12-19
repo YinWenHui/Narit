@@ -189,3 +189,9 @@ R64.3 lost update on calibration row (last-write-wins) vs optimistic concurrency
 R65.1 WCAG contrast on dark ops theme #1e1e1e: alarm red 2.97 / grey 2.76 fail, green 3.25 only UI-graphic pass, amber 7.3 ok; white on red badge 5.6
 R65.2 min-max pyramid 4 M samples: any zoom ≤ 2000 pts in < 1 ms, 1-sample spike kept at all levels, +2x raw memory
 R65.3 tooltip nearest point among 50 k on canvas: uniform grid index (numeric keys) 14x faster than linear, same answers
+R66.1 confident learning on 8 % noisy beam-test labels: est 7.7 %, flag precision ~79 %, GBDT accuracy unchanged (robust to symmetric noise)
+R66.2 sim->flight covariate shift: domain classifier importance weights estimate flight accuracy (closer than sim holdout), ESS
+R66.3 GMM+BIC population count on (dE/dx, E_BGO): picks k=2, 3 % electrons swallowed although purity 0.975
+R67.1 P-square streaming quantile (5 markers): median/p95 of a day of 1-s counts and lognormal within 0.2 % of exact, 40 B vs 691 kB
+R67.2 asyncio decode→calib→store with bounded queues + sentinel shutdown + TaskGroup error propagation: 9896/9896 ordered, error cancels without hang
+R67.3 float32 sequential accumulator stalls at 2^24 (16 777 216 of 3e7); pairwise/Kahan exact; use integer counters

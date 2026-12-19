@@ -232,3 +232,71 @@ def calib_lookup_vec(ev_strip, ev_t, cal_strip, cal_t0, cal_gain):
     k = np.searchsorted(key, np.asarray(ev_strip) * BIG + np.asarray(ev_t), 'right') - 1
     ok = (k >= 0) & (np.asarray(cal_strip)[o][np.clip(k, 0, None)] == np.asarray(ev_strip))
     return np.where(ok, g[np.clip(k, 0, None)], np.nan)
+
+
+# ---- R67: P-square streaming quantile, asyncio bounded pipeline, float32 accumulation ----
+class P2Quantile:
+    """Jain & Chlamtac P^2 algorithm: one quantile in O(1) memory (5 markers). Good for onboard
+    'median count rate' without storing samples."""
+    def __init__(self, p):
+        self.p = p; self.x = []; self.n = [0, 1, 2, 3, 4]
+        self.np = [0, 2 * p, 4 * p, 2 + 2 * p, 4]; self.dn = [0, p / 2, p, (1 + p) / 2, 1]
+    def add(self, v):
+        x = self.x
+        if len(x) < 5:
+            x.append(v); x.sort(); return
+        if v < x[0]: x[0] = v; k = 0
+        elif v >= x[4]: x[4] = v; k = 3
+        else: k = next(i for i in range(4) if x[i] <= v < x[i + 1])
+        for i in range(k + 1, 5): self.n[i] += 1
+        for i in range(5): self.np[i] += self.dn[i]
+        for i in (1, 2, 3):
+            d = self.np[i] - self.n[i]
+            if (d >= 1 and self.n[i + 1] - self.n[i] > 1) or (d <= -1 and self.n[i - 1] - self.n[i] < -1):
+                s = 1 if d > 0 else -1
+                q = x[i] + s / (self.n[i + 1] - self.n[i - 1]) * (
+                    (self.n[i] - self.n[i - 1] + s) * (x[i + 1] - x[i]) / (self.n[i + 1] - self.n[i]) +
+                    (self.n[i + 1] - self.n[i] - s) * (x[i] - x[i - 1]) / (self.n[i] - self.n[i - 1]))
+                if not x[i - 1] < q < x[i + 1]:       # parabolic out of bounds -> linear
+                    q = x[i] + s * (x[i + s] - x[i]) / (self.n[i + s] - self.n[i])
+                x[i] = q; self.n[i] += s
+    def value(self):
+        if len(self.x) < 5:
+            import math
+            return sorted(self.x)[min(len(self.x) - 1, int(math.ceil(self.p * len(self.x))) - 1)] if self.x else None
+        return self.x[2]
+
+
+async def bounded_pipeline(source, stages, maxsize=64):
+    """source: async iterator; stages: list of async fn(item)->item or None (drop).
+    One task per stage, bounded queues (backpressure), sentinel shutdown, errors propagate.
+    Returns list of outputs in order."""
+    import asyncio
+    STOP = object(); qs = [asyncio.Queue(maxsize) for _ in range(len(stages) + 1)]
+    async def feed():
+        async for it in source: await qs[0].put(it)
+        await qs[0].put(STOP)
+    async def work(i, fn):
+        while True:
+            it = await qs[i].get()
+            if it is STOP: await qs[i + 1].put(STOP); return
+            r = await fn(it)
+            if r is not None: await qs[i + 1].put(r)
+    out = []
+    async def sink():
+        while True:
+            it = await qs[-1].get()
+            if it is STOP: return
+            out.append(it)
+    async with asyncio.TaskGroup() as tg:        # Python 3.11+: first error cancels all
+        tg.create_task(feed()); [tg.create_task(work(i, f)) for i, f in enumerate(stages)]; tg.create_task(sink())
+    return out
+
+
+def kahan_sum_f32(x):
+    """Compensated summation in float32 arithmetic."""
+    import numpy as np
+    s = np.float32(0); c = np.float32(0)
+    for v in np.asarray(x, np.float32):
+        y = v - c; t = np.float32(s + y); c = np.float32((t - s) - y); s = t
+    return s
