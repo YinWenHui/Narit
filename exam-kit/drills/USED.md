@@ -216,3 +216,9 @@ R73.3 300 HK channels at mixed cadence: wide table 31 % filled (NULLs), long/EAV
 R74.1 retry storm 3 layers x 3 retries: dead DB gets 64x; single-layer retry + 10 % token retry budget ~1.0x; rules (one layer, jitter, deadline)
 R74.2 consistent hashing 4->5 workers: mod-N moves 80 % keys, ring 200 vnodes ~23 % moved & max/mean 1.15; 1 vnode imbalance 2.84
 R74.3 DB 4x slowdown: fixed limit 100 p50 1.5 s vs AIMD (halve) p50 0.39 s with 73 % fast 503; p99 still 1.46 s (overshoot + 1-tick lag)
+R75.1 shareable view link in URL hash (versioned, 61 chars), round-trip exact; malicious/old link → whitelist channels, defaults + warnings
+R75.2 undo/redo command pattern: 20 slider events merged into 1 step (keeps original before), bounded history, redo cleared on new edit
+R75.3 live plot with 2 % late packets: binary-search insert into typed arrays 11 ms/200k + dirty index vs re-sort ≈ 3.8 s
+R76.1 label shift BBSE (confusion-matrix inversion): plain LR never predicts 3 % electrons -> cond(C)=inf, unrecoverable; balanced LR + 30k val -> 0.206 vs true 0.201 (count 0.402)
+R76.2 adaptive conformal (ACI) after HK noise x3.5: static split coverage 0.44, ACI 0.90 (width 0.34 -> 0.89)
+R76.3 nested CV with 120 SEP events, 30 features, 72-pt grid: inner 0.734, nested 0.722±0.067, fresh 0.747; logistic 0.772

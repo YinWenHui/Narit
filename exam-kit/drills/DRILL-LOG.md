@@ -845,3 +845,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R74.1 retry amplification: 4^3 = 64 DB calls per user request when the DB is dead. Retrying at one layer with a 10 % token budget keeps it about 1x. At a 10 % failure rate, layered retries are harmless (1.1x): storms come from full outages.
 - R74.2 hash ring: mod-N 4->5 moves 80 % of keys (cold-cache stampede); a ring with 200 vnodes moves ~23 % with load max/mean 1.15; 1 vnode gives 2.84 imbalance.
 - R74.3 AIMD concurrency limit: the first assert (p99 < half of fixed) FAILED. The sawtooth +1/tick overshoot plus 1-tick reaction keeps the AIMD p99 at about 1.5 s; p50 drops 1.5 s -> 0.39 s. Halving (x0.5) beats a gentle x0.9. For p99, use gradient/Vegas-style limits or queue-time-based shedding.
+
+## Round 75 (stream A, 19 Dec 23:49 UTC) — front end, cycle 8 (harder) — test `code/r75_test.js` (node)
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 75 | R75.1 | shareable deep link to a dashboard view | harder (cycle 8) | ~2 min | 3 | fe_kit.encodeView/decodeView (new) |
+| 75 | R75.2 | undo/redo for operator edits | harder | ~2 min | 3 | fe_kit.History (new) |
+| 75 | R75.3 | late packets in a live plot | harder | ~2 min | 3 | fe_kit.SortedSeries (new) |
+
+- R75.1: state → URLSearchParams in location.hash (no server round-trip, shareable in handover notes). Version field; validate on decode: whitelist channel names (no HTML injection), t1 > t0, enum mode; fall back to defaults and show warnings.
+- R75.2: each command stores key/before/after; consecutive edits of same key within 500 ms merge (slider drag = 1 undo step, original before kept); new command clears redo; history capped.
+- R75.3: data from the second station arrives up to 5 min late → appending breaks the line plot. Fast path append, else binary search + copyWithin; return dirty index → redraw only from there. 11 ms for 200 k inserts vs re-sorting.
+
+## R76 (stream B) AI cycle 8, harder
+- R76.1 BBSE label shift: the first run failed because a plain logistic classifier never predicts the 3 % electron class, so C has a zero row (cond = inf) and BBSE returns 0.001 vs true 0.20. With class_weight=balanced plus a bigger validation set (3k -> 30k, to get ~900 electrons), BBSE gives 0.206, while classify-and-count gives 0.402. Lesson: the estimator needs a classifier that predicts every class, and a well-conditioned C.
+- R76.2 ACI: static conformal coverage falls to 0.44 after a noise regime change; ACI holds 0.90 by widening 0.34 -> 0.89.
+- R76.3 nested CV: the selection bias was small here (0.734 vs 0.722), while the fold spread was ±0.067. A simple logistic model (0.772) beat the tuned GBDT. The run is slow (42 s, 72-pt grid x 25 fits); shrink the grid in the exam.

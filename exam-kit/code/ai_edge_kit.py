@@ -274,3 +274,30 @@ def gmm_bic_select(X, kmax=6, seed=0):
         g = GaussianMixture(k, covariance_type='full', n_init=3, random_state=seed).fit(X); bic[k] = g.bic(X)
         if best is None or bic[k] < bic[best[0]]: best = (k, g)
     return best[0], bic, best[1]
+
+# --- drill R76 (AI cycle 8): label shift (BBSE), adaptive conformal (ACI), nested CV optimism ---
+def bbse_priors(C_val, y_val_pred_probs_or_preds, target_preds, K):
+    """Black-Box Shift Estimation (Lipton 2018). C[i,j] = P(pred=i, y=j) on labelled source val; mu = P(pred=i) on target.
+    Solve C w = mu -> w_j = q(y=j)/p(y=j) (clip >= 0). Returns (w, target priors q)."""
+    import numpy as np
+    mu = np.bincount(target_preds, minlength=K) / len(target_preds)
+    w = np.clip(np.linalg.lstsq(C_val, mu, rcond=None)[0], 0, None)
+    p = C_val.sum(0); q = w * p; return w, q / q.sum()
+
+def confusion_joint(y, pred, K):
+    import numpy as np
+    C = np.zeros((K, K))
+    for t, p_ in zip(y, pred): C[p_, t] += 1
+    return C / len(y)
+
+def aci_intervals(pred, y, scores_init, alpha=0.1, gamma=0.005, win=500):
+    """Adaptive Conformal Inference (Gibbs & Candes 2021): alpha_t += gamma*(alpha - err_t); interval = pred ± quantile
+    of recent |residuals| at level 1-alpha_t. Returns (covered bool array, widths)."""
+    import numpy as np
+    hist = list(scores_init); a = alpha; cov = np.empty(len(y), bool); wid = np.empty(len(y))
+    for t in range(len(y)):
+        level = min(max(1 - a, 0.0), 1.0); r = np.array(hist[-win:])
+        q = np.inf if level >= 1 else np.quantile(r, level)
+        e = abs(y[t] - pred[t]); cov[t] = e <= q; wid[t] = 2 * q
+        a += gamma * (alpha - (0 if cov[t] else 1)); hist.append(e)
+    return cov, wid
