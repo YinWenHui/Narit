@@ -250,3 +250,45 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R20.3 (10 pts)** Calibration v3 for strip 7 was wrong between t0 and t1. Which published products must be corrected?
 - Answer ‹V›: provenance tables l1.calib_id, l2_inputs(l2_id, l1_id); one query joins bad calib → L1 → L2: flux_day1 (78 bad inputs) and flux_day2 (31), both published → reprocess + erratum. Same idea in a data catalogue (software version, L0 file hash, calib version per product).
 - Lesson R20: rotation-2 pipeline marks = change over time (firmware layouts, late data, wrong calib) handled by versioning, quarantine, completeness gates and lineage, not by deleting or overwriting.
+| 21 | R21.1 | spacecraft: LLO 28-day propagation, J2 + Earth third body | harder (cycle 2) | ~4 min (1 wrong expectation) | 3 | gnc_kit.propagate_lunar, periapsis_alt_series (new) |
+| 21 | R21.2 | spacecraft: X-band Doppler + rate over a lunar orbit, light-time tagging | harder | ~2 min | 2 | gnc_kit.doppler_profile (new) |
+| 21 | R21.3 | spacecraft: slew time, rate limit, wheel saturation, no magnetorquers | harder | ~2 min | 2 | gnc_kit.slew_time_bang_bang, wheel_saturation_time (new) |
+
+## Round 21 (19 Dec 16:23 UTC) spacecraft basics cycle 2, lunar orbit — solver `code/r21.py`
+**R21.1 (10 pts)** A 100 km circular polar lunar orbit. Propagate 28 days with (a) two-body, (b) + lunar J2 (2.03e-4, from memory ‹U›), (c) + Earth third body. How does periapsis change, and what does that tell you about orbit maintenance?
+- Answer ‹V computed›: two-body 100.0 → 100.0 km; +J2 99.6 (osculating); +J2+Earth min 99.5 km. So J2 + point-mass Earth move periapsis < 1 km/month: they are NOT why low lunar orbits decay. My first expectation (Earth pumps eccentricity fast) was wrong. Real LLO decay is driven by mascons (high-degree lunar gravity, GRAIL-type models) → station-keeping manoeuvres ‹U frequency›. Exam point: state model fidelity and which perturbation dominates.
+**R21.2 (8 pts)** X-band 8.45 GHz downlink from that orbit. Doppler range and rate over one orbit; light time; how to time-tag detector events.
+- Answer ‹V›: v = 1.634 km/s → ±46.0 kHz, max rate 40.9 Hz/s when the orbit plane contains the Earth line (receiver PLL must track); + Moon's ±~0.05 km/s radial motion and Earth rotation (not modelled). Light time 1.282 s mean (1.212–1.353 s). Science times come from OBT→UTC correlation, never ground receive time.
+**R21.3 (8 pts)** I = 25 kg m², wheel torque 10 mNm, rate limit 1 °/s (assumed). Slew times for 10/90/180°. A 0.4 Nms wheel sees a 2 µNm secular torque: saturation time and how to desaturate at the Moon.
+- Answer ‹V›: bang-bang t = 2√(θI/T): 41.8 / 125.3 / 177.2 s; with 1 °/s limit 41.8 / 133.6 / 223.6 s (trapezoid t = θ/ω + ωI/T). Saturation 0.4/2e-6 = 2.3 days → thruster desaturation (Moon has no global magnetic field, so magnetorquers don't work).
+- Lesson R21: "LEO habits" fail at the Moon: no SAA, no magnetorquers, no GPS, mascons dominate orbit decay, Doppler/light time matter for timing.
+
+## Audit note 3 (20 Dec 00:50 Bangkok, audit thread) — red-team of R15–R21
+- Re-computed ✓: R18.1 KL 0.0503/s; R19.1 line energies (Pu-239 5.157 ‹V› LSENS; Am-241 5.486 ‹V›; Cm-244 5.805 ‹S›); R21.1 lunar J2 2.03e-4 ‹S›, mascons drive LLO decay ‹S›; R21.2 ±46.0 kHz, 40.9 Hz/s, light time 1.212–1.353 s; R21.3 slews 41.8/125.3/177.2 s, saturation 2.3 d, no magnetorquers at Moon ✓; R15.2 α 3 % ≈ ICRC rate ratio 0.001/0.034 ✓; R17.3 Bangkok UTC+7 no DST ✓.
+- R16.1 fix ‹V› [p-asr2026-full]: MATCH is NOT "7 layers × 16 ch, 14-bit". Real: 4 DSSD layers × 16 ch, 14-bit ADC + 3 BGO layers × 4 ch (16 SiPM summed), 12-bit ADC → 76 ch. Format idea still fine; say "4-bit layer + 4-bit channel + 14-bit ADC (BGO uses 12 of 14)".
+- R19.2 fix: MPV ~84 keV is for ~300 µm Si. MATCH DSSD is 600 µm ‹V› [p-icrc-match-full] → MIP MPV ≈ 170–180 keV (≈0.29 keV/µm, from Landau theory ‹S›). Statistics-vs-time conclusion unchanged.
+- R19.3: 117.8 min = 100 km orbit; MATCH ~200 km → 127.5 min. Assumed value, fine as drill.
+| 22 | R22.1 | architecture: end-to-end availability, where to add redundancy | harder (cycle 3) | ~3 min | 2 | design_kit.availability (new) |
+| 22 | R22.2 | architecture: ingest worker sizing after pass dump (Erlang C) | harder | ~2 min | 2 | design_kit.erlang_c, workers_for_wait (new) |
+| 22 | R22.3 | architecture: security zones TM in / TC out / science users | harder | ~2 min | 2 | reuses mermaid_eam |
+
+## Round 22 (19 Dec 17:40 UTC) architecture cycle 3, harder — solver `code/r22.py` (lunar orbit, quiet trigger ~1/s)
+**R22.1 (10 pts)** Ground chain: partner delivery 98 %, ingest 99.5 %, queue 99.9 %, DB 99.9 %, app 99 % (all assumed). End-to-end availability? Budget allows two improvements: which?
+- Answer ‹V computed›: series product = 96.34 % (≈ 13 data-days/yr at risk). 2× ingest → 96.82 %, 2× app → 97.31 %, replay/re-request at delivery (cuts its loss 10×) → 98.11 %, all → 99.59 %. Fix the weakest link (external delivery: re-request + immutable L0) before buying servers; an app outage loses VIEW, not data, if the design stores first and displays second.
+**R22.2 (8 pts)** A pass dump arrives at 2 Mbit/s in 1 kB packets (244 pkt/s); service time 2 or 5 ms/packet. Workers for mean queue wait ≤ 50 ms? Quiet live rate?
+- Answer ‹V›: M/M/c (Erlang C): 2 ms → 1 worker (ρ 49 %, Wq 1.9 ms); 5 ms → 2 workers (ρ 61 %, Wq 3.0 ms). Quiet live ~0.05 pkt/s (1 trigger/s × 30 B + 200 bit/s HK, assumed) → size for dumps and SEP bursts, not the quiet rate; durable queue absorbs the rest. Keep ρ < ~70 % for headroom.
+**R22.3 (8 pts)** Draw security zones for TM in, TC out and science users; list the rules.
+- Answer: Mermaid from `mermaid_eam` (station → DMZ → one-way diode → ops zone → pull-replicated science zone → public portal; separate TC gateway with 2-person approval + signed TC). Rules: no inbound from science/web to ops, TC path separate, scan+checksum in DMZ, immutable L0 (WORM) against ransomware, MFA/least privilege/vault/separate audit log. (OT/IT segmentation, same idea as IEC 62443 zones and conduits ‹U: standard named from memory›.)
+- Lesson R22: harder architecture marks = numbers for availability and capacity + a security boundary, not more boxes.
+| 23 | R23.1 | DB: retention DELETE vs DROP partition | hard (cycle 3) | ~3 min | 3 | measured only |
+| 23 | R23.2 | DB: resolution router + stitched query | hard (cycle 3) | ~3 min | 4 | sql_kit pick_resolution, STITCH_SQL (new; 1d level added) |
+| 23 | R23.3 | DB: event index choice + partial index | hard (cycle 3) | ~3 min | 4 | measured with sql_kit.timed/explain |
+
+## Round 23 (19 Dec 17:43 UTC, stream B) database cycle 3 — solver `code/r23.py`
+**R23.1 (8 pts)** HK retention is 90 days raw. The nightly `DELETE … WHERE t < now−90d` is slow and the disk never shrinks. Why, and fix.
+- Answer ‹V›: 648 k rows: DELETE 10 days 86 ms and file stays 23.1 MB (free pages kept); VACUUM 119 ms → 14.8 MB (locks DB, rewrites file). Daily partitions: DROP 10 = 10.5 ms (×8), space freed at once. PG: declarative partitioning / Timescale `drop_chunks`; never bulk DELETE time-series.
+**R23.2 (10 pts)** The dashboard plots any range from 10 min to 1 year and must stay ≤ 2000 points, and show the last minutes even though the rollup job runs every 10 min.
+- Answer ‹V›: router: 600 s → raw, 1 d → 1-min, 30 d → 1-h, 1 y → 1-day (1-h gives 8760 > 2000; added hk_1d level). Stitch: closed minutes from rollup UNION ALL open tail aggregated from raw (cut = last refresh) → 180 min, 172 rollup + 8 raw, max diff 0 vs raw truth; rollup-only would hide the last 8 min.
+**R23.3 (12 pts)** Science events at ~1 ev/s (2 years ≈ 63 M rows). Typical query: layer = L, time window 1 day, energy 50–100 MeV. Choose indexes.
+- Answer ‹V› (1 M rows): no index 43.8 ms SCAN; (t) 7.6 ms; (layer, t) 4.0 ms; covering (layer, t, energy) 0.45 ms (×98 vs none, ×17 vs (t)). Rule: equality column first, then range, then columns the query reads. Rare class: partial index `ON ev(t) WHERE pid = 2` (1 % alpha) 0.04 ms, tiny. At 63 M: partition by month + BRIN(t) in PG.
+- Lesson R23: DB cycle 3 = measure (EXPLAIN + ms), lifecycle (drop partitions), serving (resolution router + stitched freshness), and index column order.

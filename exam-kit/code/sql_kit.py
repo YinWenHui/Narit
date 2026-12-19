@@ -126,3 +126,19 @@ WITH bad_l1 AS (
 SELECT p.l2_id, p.name, p.published, COUNT(*) AS bad_inputs
 FROM l2_inputs i JOIN bad_l1 b ON b.l1_id = i.l1_id JOIN l2 p ON p.l2_id = i.l2_id
 GROUP BY p.l2_id ORDER BY p.l2_id;"""
+
+
+# ---------------------------------------------------------------- drill R23 helpers
+def pick_resolution(span_s, max_points=2000, levels=(('raw', 1), ('hk_1min', 60), ('hk_1h', 3600), ('hk_1d', 86400))):
+    """Choose the coarsest-needed table so the plot gets <= max_points per channel."""
+    for name, step in levels:
+        if span_s / step <= max_points: return name, step
+    return levels[-1]
+
+STITCH_SQL = """
+-- closed minutes from the rollup + the still-open tail straight from raw: dashboard never waits for the refresh job
+SELECT m AS t, s / n AS avg, mn, mx, n FROM hk_1min WHERE channel = :ch AND m >= :t0 AND m < :cut
+UNION ALL
+SELECT (t/60)*60, AVG(value), MIN(value), MAX(value), COUNT(*) FROM hk
+ WHERE channel = :ch AND t >= MAX(:t0, :cut) AND t < :t1 GROUP BY (t/60)*60
+ORDER BY 1;"""

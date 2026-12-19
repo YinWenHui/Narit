@@ -56,3 +56,12 @@ R19.3 gain vs temperature over lunar orbit: T-binned MPV fit, -0.2 %/degC, corre
 R20.1 firmware update changes HK layout: (apid, layout byte) decoder registry + quarantine table
 R20.2 daily completeness from seq span (unwrapped) + release gate 99 % or 7 days flagged (SQL)
 R20.3 lineage SQL: L2 products that used bad calib v3 strip 7 in a time range
+R21.1 LLO 100 km 28-day propagation 2-body/J2/Earth 3rd body → mascons dominate decay
+R21.2 X-band Doppler ±46 kHz, rate 41 Hz/s, light time 1.21–1.35 s, OBT tagging
+R21.3 slew bang-bang vs rate-limited, wheel saturation 2.3 d, no magnetorquers at Moon
+R22.1 series/parallel availability of ground chain, best redundancy = replay at delivery
+R22.2 Erlang C workers for pass dump 244 pkt/s, quiet 0.05 pkt/s
+R22.3 security zones DMZ, data diode, TC 2-person signed, WORM L0
+R23.1 retention DELETE vs DROP partition: time, file size not returned, VACUUM cost
+R23.2 resolution router (raw/1min/1h/1d ≤ 2000 pts) + stitched rollup + raw open tail == truth
+R23.3 event index choice (none/(t)/(layer,t)/covering) + partial index for rare alpha, EXPLAIN
