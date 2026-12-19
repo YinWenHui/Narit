@@ -90,6 +90,9 @@ def b122():
     out, st = pk.frames_to_packets(lost); good = sum(1 for p in out if p in pk_list)
     print(f'{len(frames)} frames; all frames -> {len(out_all)}/40 packets; frame 5 lost -> {good} packets ok, stats {st}')
     assert good == len(out) and 35 <= good <= 39 and st['frame_gaps'] == 1
+    late, st2 = pk.frames_to_packets(frames[1:])                            # reception starts mid-packet: acquire at FHP
+    print(f'start at frame 1 (mid-packet) -> {len(late)} packets, all valid {all(p in pk_list for p in late)}')
+    assert len(late) >= 37 and all(p in pk_list for p in late)
 
 @q('B12.3 idle packets + link efficiency', 5)
 def b123():

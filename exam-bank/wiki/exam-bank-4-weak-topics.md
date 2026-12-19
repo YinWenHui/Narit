@@ -36,7 +36,7 @@ Linear fit peak vs rate → **−3.96 ppm per cps**, −2.0 % at 5000 cps (basel
 `2F3A1B40 8000`: coarse 792 337 216 s + fine 0x8000/65536 = 0.5 s; epoch 2000-01-01T12:00 (given) → **2025-02-09T01:40:16.5**. `pk.cuc_decode` (drill R9) + `cuc_encode` round-trip. Say: TAI vs UTC differ by 37 s (leap seconds) ‹G›.
 
 ### B12.2 (12 min, 15 pts) Packets spanning transfer frames (First Header Pointer)
-40 variable-length packets → 64-byte frame data fields with FHP (`pk.packets_to_frames`, new). `pk.frames_to_packets` (new): all frames → 40/40 identical; frame 5 lost → 37 good packets, 0 corrupted, 77 bytes dropped, resync at the next FHP. Rule: never join data across a frame-count gap; FHP = 0x7FF means "no packet starts here".
+40 variable-length packets → 64-byte frame data fields with FHP (`pk.packets_to_frames`, new). `pk.frames_to_packets` (new): all frames → 40/40 identical; frame 5 lost → 37 good packets, 0 corrupted, 77 bytes dropped, resync at the next FHP. Rule: never join data across a frame-count gap; FHP = 0x7FF means "no packet starts here". Starting reception mid-packet (frames[1:]) → 39 valid packets: the decoder starts unsynchronised and acquires at the first FHP (fix after code review, 2026-12-19).
 
 ### B12.3 (5 min, 6 pts) Idle packets and efficiency
 APID 0x7FF = idle ‹G›. 70 packets, 20 idle removed, payload efficiency 30.1 % (short HK packets pay 8 B header+CRC per 10 B payload → batch samples per packet).

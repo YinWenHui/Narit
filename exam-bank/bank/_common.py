@@ -19,5 +19,7 @@ def q(qid, target_min):
 def report(name):
     print('\nSUMMARY', name); [print(r) for r in RESULTS]
     json.dump(RESULTS, open(os.path.join(OUT, f'{name}_results.json'), 'w'), indent=1)
-    bad = [r for r in RESULTS if not r['ok']]; print('FAILED:', [r['q'] for r in bad]); return not bad
+    bad = [r for r in RESULTS if not r['ok']]; print('FAILED:', [r['q'] for r in bad])
+    if bad: sys.exit(1)   # nonzero exit so `python solve_b1.py && ...` stops on failure (Codex review PR 6)
+    return True
 def close(a, b, tol): assert abs(a - b) <= tol, f'{a} vs {b} (tol {tol})'
