@@ -681,3 +681,15 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R56.2: 400 tests × 144 windows at 1e-3 → 61 false alarms/day. Bonferroni (α/400) 7/day but loses hits; BH FDR 5 % middle (18/day, 179/216). Combine with persistence (n-of-m, R18) for ops.
 - R56.3: correlated thermistors share importance (T1 0.15, T2 0.06, T3 0.32 < hv 0.41) → wrong story "HV matters most". Grouped permutation: temps 1.27. Also random-forest permutation tests unrealistic combos when columns are correlated.
 - Synthetic ‹U›.
+
+## Round 58 (stream A, 19 Dec 21:50 UTC) — telemetry plotting + anomaly, cycle 6 (harder) — solver `code/r58.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 58 | R58.1 | periodic interference in gappy count rate | harder (cycle 6) | ~2 min (1 peak-picking fix) | 3 | tmkit.ls_peaks (new, astropy) |
+| 58 | R58.2 | wrong-shape anomaly without labels | harder | ~2 min | 2 | tmkit.discord (matrix profile, new) |
+| 58 | R58.3 | fan chart + orbit-shape outlier | harder | ~1 min | 3 | tmkit.phase_envelope/outside_fraction (new) |
+
+- R58.1: FFT needs uniform samples; Lomb-Scargle handles gaps. Peak 27.03 mHz (true), FAP ~0. Fix: top-3 list was filled by main-lobe neighbours → exclusion 3/T; remaining side peaks ±0.14 mHz = 1/7200 s orbit-gap alias (window function) — say so, don't report as new lines.
+- R58.2: matrix profile = distance of each window to its nearest other window (z-normalised); the max (discord) is the most unusual shape. Found 5183 (window overlaps 5200–5260). Amplitude limits never hit. O(n²): stumpy/MASS for long series.
+- R58.3: same min/max, different timing → limit checks blind; per-phase 1–99 % envelope from 30 reference orbits (fan chart) flags 72 % of bins. Plot median + band, overlay current orbit.
+- Synthetic ‹U›.

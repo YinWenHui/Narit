@@ -60,3 +60,4 @@
 | 54 | code/stream_kit.py | ADDED MIGRATION_STEPS (expand/contract), drr, span_breakdown | r54.py asserts |
 - R55 (19 Dec 21:36 UTC): fe_kit.js calendarTicks, latestWins (AbortController + debounce), symlog/symlogInv. Tested by drills/code/r55_test.js.
 | 56 | code/ai_edge_kit.py | ADDED robust_maha (MCD), bh_reject, group_permutation_importance | r56.py asserts |
+| 58 | code/tmkit.py | ADDED ls_peaks (alias-aware peak list), discord (matrix profile), phase_envelope/outside_fraction | r58.py asserts |

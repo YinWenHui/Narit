@@ -951,3 +951,39 @@ def phase_weighted_mean(t, x, period, nbins=36):
     s = np.bincount(b, x[ok], nbins); n = np.bincount(b, minlength=nbins)
     m = n > 0
     return float((s[m] / n[m]).mean()), float(x[ok].mean()), n / max(n.max(), 1)
+
+
+# ---- R58: Lomb-Scargle on gappy data, matrix-profile discord, orbit envelope ----
+def ls_peaks(t, y, fmin, fmax, n=20000, top=3):
+    """Lomb-Scargle (uneven sampling / gaps) -> top peaks (freq, power) and false-alarm prob of the best."""
+    from astropy.timeseries import LombScargle
+    ls = LombScargle(t, y); f = np.linspace(fmin, fmax, n); p = ls.power(f)
+    idx = []; w = max(5 * (f[1] - f[0]), 3.0 / (np.max(t) - np.min(t)))   # skip window sidelobes (~1/T span)
+    for i in np.argsort(p)[::-1]:
+        if all(abs(f[i] - f[j]) > w for j in idx): idx.append(i)
+        if len(idx) == top: break
+    return [(f[i], p[i]) for i in idx], float(ls.false_alarm_probability(p[idx[0]]))
+
+
+def discord(x, m):
+    """Naive matrix profile (z-normalised Euclidean, exclusion zone m/2) via sliding dot products.
+    O(n^2) with FFT-free numpy rows: fine for n <= ~20 000. Returns (index, distance, profile)."""
+    x = np.asarray(x, float); n = len(x) - m + 1
+    W = np.lib.stride_tricks.sliding_window_view(x, m)
+    Z = (W - W.mean(1, keepdims=True)) / (W.std(1, keepdims=True) + 1e-12)
+    mp = np.full(n, np.inf); ex = m // 2
+    for i in range(n):
+        d = np.sqrt(np.maximum(2 * m * (1 - Z @ Z[i] / m), 0))
+        d[max(0, i - ex):i + ex + 1] = np.inf; mp[i] = d.min()
+    k = int(np.argmax(np.where(np.isfinite(mp), mp, -1)))
+    return k, float(mp[k]), mp
+
+
+def phase_envelope(ref_orbits, lo=1, hi=99):
+    """ref_orbits: (n_orbits, n_phase). Returns (q_lo, median, q_hi) per phase bin (fan chart)."""
+    return np.percentile(ref_orbits, [lo, 50, hi], axis=0)
+
+
+def outside_fraction(orbit, env):
+    q_lo, _, q_hi = env
+    return float(((orbit < q_lo) | (orbit > q_hi)).mean())
