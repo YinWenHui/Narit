@@ -340,3 +340,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R27.3 (10 pts)** Write a reference (golden) model of the coincidence trigger (top AND bottom AND BGO within 4 clocks, 80-clock dead time) and a fast version; prove they agree.
 - Answer ‹V›: clock-by-clock loop = what the VHDL testbench compares against; numpy version (last-pulse accumulate + sparse dead-time pass) → 413 vs 413 triggers, identical indices on 4 M clocks with 200 kHz noise singles. Accidental estimate 3·R³·τ² ≈ 24 per 0.1 s ‹U› (order of magnitude; window/clearing details change it; 13 extra seen). At quiet ~1 ev/s, accidentals are negligible.
 - Lesson R27: cycle-3 coding = integer/bit-level thinking for onboard, robust matching when assumptions (spacing > offset) fail, and golden-model vs optimized-model equivalence tests.
+| 28 | R28.1 | telemetry: variable cadence + occultation gaps, per-second jump detector, gap-broken plot | harder (cycle 3) | ~4 min (2 threshold fixes) | 3 | tmkit.rate_jump_flags, plot_gappy (new) |
+| 28 | R28.2 | telemetry: mode-aware limits (MATCH modes) + settle time | harder | ~2 min | 2 | tmkit.mode_limit_flags (new) |
+| 28 | R28.3 | telemetry: orbit-folded heatmap reveals slow warming | harder | ~3 min (1 data fix) | 2 | tmkit.orbit_fold (new) |
+
+## Round 28 (19 Dec 18:18 UTC) telemetry plotting + anomaly cycle 3, harder — solver `code/r28.py`, plots `out/r28_gappy.png`, `out/r28_fold.png`
+**R28.1 (8 pts)** 12 h of detector temperature: 1 s cadence in Observation, 10 s in Standby, no data during Earth occultation (~20 % of each 117.8-min orbit, assumed). Your jump detector fires at every gap. Fix the detector and the plot.
+- Answer ‹V›: compare in units per SECOND and do not compare across gaps: |ΔT/Δt| > 0.5 °C/s only when Δt ≤ 15 s → 0 flags; naive per-sample "6 × median |ΔT|" → 8 flags, 6 of them at occultation gaps. Plot with line breaks at gaps (insert NaN) instead of drawing straight lines across occultation. Threshold must exceed both physics (orbit slope ≈ 0.01 °C/s) and the 1-s noise difference (4σ).
+**R28.2 (8 pts)** Payload current differs by mode (MATCH modes: Storage, Standby, Calibration, Observation, Flux, Baseline ‹V S10›). One limit set raises alarms at every mode change. Design the check.
+- Answer ‹V›: limit table per mode (Observation 0.75–0.85 A, Standby 0.30–0.40, Calibration 1.0–1.2; assumed) + 20 s settle time after each mode change → 1 event = the real +80 mA fault (100 % of its samples); flat limits → 3 events (mode changes, false). Mode must come from the HK status word, not inferred.
+**R28.3 (8 pts)** A +0.3 °C/h warming starts after 4 h but is invisible under the ±12 °C orbit swing. Show it.
+- Answer ‹V›: superposed-epoch / orbit-fold matrix (orbit # × phase bin) minus the first 2 orbits → offsets 0, 0, 0.25, 0.84, 1.43, 2.02, 2.35 °C; visible from orbit 3 (onset at orbit 2.0). White columns = occultation (no data, not zero).
+- Lesson R28: in lunar orbit the data are gappy and mode-dependent: always normalise by Δt, condition limits on mode, and remove the orbit cycle before looking for trends.
+| 29 | R29.1 | signals: Poisson ML vs Neyman chi2 low counts | harder (cycle 3) | ~3 min | 4 | pulse_kit.fit_peak_poisson/fit_peak_neyman (new) |
+| 29 | R29.2 | signals: background under peak on steep continuum | harder (cycle 3) | ~6 min (1 fail) | 4 | pulse_kit.snip_background (new, smooth added) |
+| 29 | R29.3 | signals: SiPM saturation fit + desaturation | harder (cycle 3) | ~2 min | 3 | pulse_kit.sipm_saturation/sipm_desaturate (new) |
+
+## Round 29 (19 Dec 18:27 UTC, stream B) detector signals + peak fitting cycle 3 — solver `code/r29.py`
+**R29.1 (10 pts)** At ~1 trigger/s an in-flight calibration peak has only ~150 counts in 100 bins (most bins 0–3 counts). Fit it without bias.
+- Answer ‹V› (300 toys): binned Poisson ML (Cash, minimise Σ m − n ln m): area 149.9 (true 150), σ 40.0 keV (true 40), bg 0.30. Neyman χ² (σ = √n, empty bins dropped): area 119.8 (−20 %), σ 34.9 keV, bg 1.08 (×3.6). Both get μ right. One fit: μ = 5.4880 ± 0.0029 MeV (≈ σ/√N). Rule: < ~10 counts/bin → likelihood, not least squares (or unbinned ML).
+**R29.2 (10 pts)** A 5000-count line sits on a steep exponential continuum (×7 over 120 channels). Get its net area.
+- Answer ‹V›: straight-line sidebands 3273 (−1727, line sits above a convex curve); SNIP (24 iters) +5425 raw → still biased with smoothing (bg low ~1.4 %/bin: min-clipping follows downward Poisson fluctuations and curvature); local fit Gaussian + exponential over ±60 ch: 5056 ± 378 ✓. Rule: SNIP for display/peak search; areas from a local model fit with a justified background shape. **Fail on 1st try**: assumed SNIP unbiased.
+**R29.3 (8 pts)** BGO light is read by SiPMs; big alpha/HZE signals saturate. Model and correct it.
+- Answer ‹V›: fired = N(1 − e^(−npe/N)); fit N from LED/calibration points → 14455 ± 216 (true 14400, 50 µm cells on 6 mm assumed ‹U›); at 25 k pe only 11770 cells fire (−53 %); a linear calib from low points reads 12.7 k pe. Desaturate npe = −N ln(1 − fired/N): errors within ±4 %; flag fired > 0.9 N (log diverges). Also cell recovery time matters for long BGO pulses (300 ns) ‹U›.
+- Lesson R29: low counts → likelihood; background shape must be justified (SNIP is not an area tool); nonlinear sensors need a physical model + saturation flag.

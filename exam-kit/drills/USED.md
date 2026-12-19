@@ -77,3 +77,9 @@ R26.3 BOCPD Poisson-Gamma on 1/s counts, -30 % detected 280 s, no post-change ra
 R27.1 Flux mode integer-only log-binned histogram (CLZ + 3 mantissa bits), 112 bins for 14-bit ADC
 R27.2 event builder 2 clock domains: 32-bit 40 MHz wrap, 3.2 s offset > 1 s spacing, 50 ppm drift
 R27.3 FPGA trigger golden model (clock loop) vs numpy fast model bit-exact, dead time, accidentals
+R28.1 variable cadence + occultation gaps: per-second jump with gap guard, NaN-broken plot
+R28.2 mode-aware limit table (MATCH modes) + settle time vs flat limits
+R28.3 orbit-fold superposed-epoch heatmap shows +0.3 C/h warming under +-12 C cycle
+R29.1 150-count cal peak: Poisson ML (Cash) unbiased vs Neyman chi2 area -20 %, sigma low, 300 toys
+R29.2 peak on steep exp continuum: straight-line sidebands vs SNIP (noise-clipping bias) vs local exp+gauss fit
+R29.3 BGO SiPM saturation N(1-exp(-npe/N)): fit N cells, desaturate, flag > 0.9 N
