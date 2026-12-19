@@ -850,3 +850,62 @@ def orbit_fold(t, x, period, nbins=60):
             m = (k == i) & (ph == j)
             if m.any(): M[i, j] = x[m].mean()
     return M
+
+
+# ---- R38: stuck sensor, bit flips, duty-cycle trend, noise-level change ----
+def stuck_flags(x, min_run, tol=0.0):
+    """Flag runs of identical (|dx|<=tol) samples longer than min_run.
+    Pick min_run from P(run>=L | healthy noise), e.g. quantised noise with step q."""
+    x = np.asarray(x, float); same = np.r_[False, np.abs(np.diff(x)) <= tol]
+    out = np.zeros(len(x), bool); start = None
+    for i, s in enumerate(np.r_[same, False]):
+        if s and start is None: start = i - 1
+        if not s and start is not None:
+            if i - start >= min_run: out[start:i] = True
+            start = None
+    return out
+
+
+def bitflip_flags(raw, k=6.0, w=5):
+    """Single-sample spikes whose jump from the local median equals +-2^b (raw ADC ints).
+    Returns (flags, bit). bit=-1 when no power-of-two match."""
+    raw = np.asarray(raw, np.int64)
+    from scipy.ndimage import median_filter
+    med = median_filter(raw, size=2 * w + 1, mode='nearest')
+    d = raw - med; mad = max(1.4826 * np.median(np.abs(d)), 1.0)  # floor 1 LSB: quantised noise gives MAD 0
+    flags = np.abs(d) > k * mad; bit = np.full(len(raw), -1)
+    for i in np.where(flags)[0]:
+        b = int(np.round(np.log2(abs(d[i])))) if d[i] else -1
+        if b >= 0:
+            # exact flip: raw XOR med has a single bit set near b
+            x = int(raw[i]) ^ int(med[i])
+            if x & (x - 1) == 0: bit[i] = x.bit_length() - 1
+            elif abs(abs(d[i]) - 2 ** b) <= 3 * mad: bit[i] = b
+    return flags, bit
+
+
+def duty_per_window(t, on, win):
+    """Heater on-fraction per window (e.g. per orbit). Returns (t_mid, duty)."""
+    t = np.asarray(t, float); on = np.asarray(on, float)
+    k = ((t - t[0]) // win).astype(int)
+    n = np.bincount(k); s = np.bincount(k, on)
+    m = n > 0
+    return t[0] + (np.arange(len(n))[m] + 0.5) * win, s[m] / n[m]
+
+
+def trend_test(y, x=None):
+    """Theil-Sen slope + Mann-Kendall p-value (no ties correction). Robust to outliers."""
+    from scipy import stats
+    y = np.asarray(y, float); x = np.arange(len(y)) if x is None else np.asarray(x, float)
+    slope, icpt, lo, hi = stats.theilslopes(y, x)
+    tau, p = stats.kendalltau(x, y)
+    return dict(slope=slope, lo=lo, hi=hi, tau=tau, p=p)
+
+
+def noise_ratio(x, w, n_train):
+    """Rolling robust noise (MAD of first differences / sqrt2) relative to training level."""
+    import pandas as pd
+    d = pd.Series(np.diff(np.asarray(x, float), prepend=x[0]))
+    mad = d.abs().rolling(w, center=True, min_periods=w // 2).median() * 1.4826 / np.sqrt(2)
+    base = np.median(np.abs(d[1:n_train])) * 1.4826 / np.sqrt(2)
+    return (mad / base).to_numpy()

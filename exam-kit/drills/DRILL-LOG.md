@@ -448,3 +448,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R36.2: random sampling usually never labels an alpha (macro-F1 0.66 = alpha F1 0); margin sampling finds it (0.73 mean). Exam line: rare class → uncertainty/margin sampling or stratify by a physics cut.
 - R36.3: 2/8 detected; bootstrap [0,0.60] vs Clopper-Pearson [0.03,0.65] → "8 anomalies cannot validate recall"; 0 misses in 29 needed to claim ≥0.9 at 95 %.
 - Synthetic shapes ‹U›, not MATCH numbers.
+| 37 | R37.1 | coding: TMR + scrub reliability (analytic + MC) | harder (cycle 4) | ~5 min (1 stats fix) | 4 | onboard_kit.tmr_vote/tmr_fail_prob/tmr_mc (new) |
+| 37 | R37.2 | coding: mode timeline sweep line | harder (cycle 4) | ~2 min | 3 | onboard_kit.plan_modes (new) |
+| 37 | R37.3 | coding: Count-Min top-k hot strips | harder (cycle 4) | ~2 min | 3 | onboard_kit.CountMinTopK (new) |
+
+## Round 37 (19 Dec 19:23 UTC, stream B) coding cycle 4 — solver `code/r37.py`
+**R37.1 (12 pts)** MATCH's FPGA uses TMR (‹V› from the paper). Write the voter and choose a configuration scrub interval for 3 years at the Moon.
+- Answer ‹V calc, rate ‹U››: vote = (a&b)|(a&c)|(b&c) (tested with single-copy flips). Uncorrectable only if the same bit flips in 2 copies between scrubs: expected = n·k·3p², p = λT → grows linearly with T. 4 Mbit, λ = 1e-7 /bit/day (assumed): scrub 10 s 1.5e-8, 1 h 5.5e-6, 1 day 1.3e-4, 1 week 9.2e-4 over 3 years. Monte Carlo (4 kbit, λ inflated to 1e-2, hourly, 3000 d): 154 failures vs analytic 154 ± 12. **First MC run** used 30 days → 0 failures vs P = 0.785 "mismatch": just too few expected events (1.5); fix = enough statistics and compare expected counts, not probabilities near 1. SEP storm ×10³–10⁴ λ → scrub faster during SEP (mode-dependent).
+**R37.2 (8 pts)** Build the instrument mode timeline from overlapping requests (observation, calibration, flux mode on SEP alert, standby) with priorities.
+- Answer ‹V›: sweep over all start/end points; in each segment the active request with highest priority wins (tie → earliest start); merge equal neighbours → 0–20 OBS, 20–25 CAL, 25–60 FLUX, 60–70 OBS, 70–80 CAL, 80–100 OBS, 100–120 STANDBY. O(P·R) here; heap of active requests → O((P+R) log R).
+**R37.3 (8 pts)** Find the noisiest strips onboard with fixed memory (no per-key table for 10⁶ keys).
+- Answer ‹V›: Count-Min sketch 4×128 counters + top-5 candidate set; 200 k hits over 224 channels: CM top-3 = exact top-3 (17, 101, 150), counts ≥ exact (one-sided error, 8656 vs 8006 ≤ e·N/w). Memory fixed (512 counters) whatever the key space.
+- Lesson R37: cycle-4 coding = reliability maths checked by Monte Carlo (with enough statistics), scheduling as sweep line, and sketch data structures for bounded memory.
+
+## Round 38 (stream A, 19 Dec 19:30 UTC) — telemetry plotting + anomaly, cycle 4 (harder) — solver `code/r38.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 38 | R38.1 | stuck sensor + bit flips in quantised 12-bit HK | harder (cycle 4) | ~3 min (1 MAD fix) | 4 | tmkit.stuck_flags, bitflip_flags (new) |
+| 38 | R38.2 | heater duty-cycle creep over 60 days | harder | ~3 min (1 method fix) | 4 | tmkit.duty_per_window, trend_test (new) + HuberRegressor |
+| 38 | R38.3 | noise doubles; decimation hides it | harder | ~1 min | 3 | tmkit.noise_ratio (new) + stream_kit.minmax_decimate |
+
+- R38.1: run length L from healthy P(same): p^L·86400 < 0.1/day → L=13; naive L=5 gives 799 false samples. Bit flip = raw XOR local median has one bit set → found bits 9, 6, 11 exactly. Fix: quantised noise makes MAD 0 → floor 1 LSB (else thousands of false flips).
+- R38.2: limit 0.6 never fires; Mann-Kendall p 1e-55. Theil-Sen alone 2.66 %/30d, CI excludes truth 3.00 because the 27.3-day term over 2.2 cycles biases the slope → Huber with sin/cos terms 3.14. Exam line: deseasonalise before trend, robust loss for safe-mode outliers.
+- R38.3: rolling MAD of first differences / training level > 1.5 at 47.98 h (true 48 h). Mean-decimated plot shows 23 mV p-p vs 888 mV min-max: noise looks gone on screen → plot min-max envelope.
+- Synthetic ‹U›.

@@ -104,3 +104,9 @@ R35.3 alarm palette under deutan/protan (Machado CVD → Lab ΔE): red/green fai
 R36.1 sim-to-flight shift: dE-E particle ID trained on sim, flight gain -20 % + noise; alpha F1 0.76 -> 0.99 after MIP-peak gain fix (unlabelled)
 R36.2 active learning 60 labels, rare alpha 2 %: margin sampling macro-F1 0.73 vs random 0.66 (random misses alpha)
 R36.3 8 labelled anomalies, IsolationForest at 1 % FA: recall 2/8, bootstrap [0,0.60], Clopper-Pearson [0.03,0.65]; 29 needed for 0.9 claim
+R37.1 TMR vote + scrubbing: P(uncorrectable) vs scrub interval (linear in T), MC check 154 vs 154
+R37.2 instrument mode timeline from overlapping prioritized requests (sweep line)
+R37.3 hot-strip top-k with Count-Min sketch + candidate set vs exact, overcount bound
+R38.1 quantised 12-bit thermistor: stuck detection min run from P(same)=0.33 -> L=13 (naive L=5 = 799 false), bit flips via XOR single-bit vs median
+R38.2 heater duty per orbit 60 d creep +3 %/30d with 27.3 d term + safe-mode outliers: Theil-Sen biased 2.66, Huber + sin/cos 3.14, MK p 1e-55, limit 0.6 never hits
+R38.3 bias-voltage noise doubles: rolling MAD-of-diff ratio detects at 47.98 h; mean-decimated plot p-p 23 mV vs min-max 888 mV
