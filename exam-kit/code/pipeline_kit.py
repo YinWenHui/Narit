@@ -295,7 +295,8 @@ def packets_to_frames(packets, data_len=64, vcid=0):
 def frames_to_packets(frames, keep_idle=False):
     """Extract packets from frames of ONE virtual channel. On a frame-count gap the partial packet is discarded and
     extraction resynchronises at the next frame's FHP (never guess across a lost frame). Returns (packets, stats)."""
-    out, buf, exp, sync = [], b"", None, True; st = dict(frames=0, frame_gaps=0, dropped_bytes=0, idle=0)
+    out, buf, exp, sync = [], b"", None, False; st = dict(frames=0, frame_gaps=0, dropped_bytes=0, idle=0)
+    # start UNsynchronised: the first frame may begin mid-packet, so acquire at its FHP like after a gap (Codex review PR 6)
     for f in frames:
         st['frames'] += 1
         if exp is not None and f['vcfc'] != exp:

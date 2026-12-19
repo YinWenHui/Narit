@@ -73,9 +73,12 @@ def group_alarms(alarms, parent, window_s=5.0):
                 inc['children'].append(ch); placed = True; break
         if not placed:
             # if this alarm is an ancestor of an open incident's root, it becomes the new root
-            for inc in incidents:
-                if t - inc['t0'] <= window_s and ch in chain(inc['root']):
-                    inc['children'].append(inc['root']); inc['root'] = ch; placed = True; break
+            # merge ALL open incidents under this ancestor (siblings may have alarmed first; Codex review PR 7)
+            hit = [inc for inc in incidents if t - inc['t0'] <= window_s and ch in chain(inc['root'])]
+            if hit:
+                m = {'root': ch, 't0': min(i['t0'] for i in hit), 'children': []}
+                for inc in hit: m['children'] += [inc['root']] + inc['children']; incidents.remove(inc)
+                incidents.append(m); placed = True
         if not placed: incidents.append({'root': ch, 't0': t, 'children': []})
     return incidents
 

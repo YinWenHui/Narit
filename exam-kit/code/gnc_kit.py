@@ -1,0 +1,146 @@
+"""gnc_kit.py — attitude + orbit basics for exam (numpy/scipy/matplotlib only)."""
+import numpy as np
+MU_E, R_E = 398600.4418, 6378.137      # km^3/s^2, km
+MU_M, R_M = 4902.800, 1737.4           # Moon
+
+# ---- quaternions: q = [w, x, y, z], scalar first, Hamilton convention ----
+def q_norm(q): q=np.asarray(q,float); return q/np.linalg.norm(q)
+def q_mul(a,b):
+    w1,x1,y1,z1=a; w2,x2,y2,z2=b
+    return np.array([w1*w2-x1*x2-y1*y2-z1*z2, w1*x2+x1*w2+y1*z2-z1*y2,
+                     w1*y2-x1*z2+y1*w2+z1*x2, w1*z2+x1*y2-y1*x2+z1*w2])
+def q_conj(q): return np.array([q[0],-q[1],-q[2],-q[3]])
+def q_from_axis_angle(axis,deg):
+    a=np.asarray(axis,float); a/=np.linalg.norm(a); h=np.radians(deg)/2
+    return np.r_[np.cos(h), np.sin(h)*a]
+def q_rotate(q,v):  # active rotation of vector v by q
+    return q_mul(q_mul(q,np.r_[0,v]),q_conj(q))[1:]
+def q_to_dcm(q):
+    w,x,y,z=q_norm(q)
+    return np.array([[1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y)],
+                     [2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x)],
+                     [2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y)]])
+def q_to_euler_zyx(q):  # yaw,pitch,roll deg (aerospace 3-2-1)
+    w,x,y,z=q_norm(q)
+    roll=np.arctan2(2*(w*x+y*z),1-2*(x*x+y*y))
+    pitch=np.arcsin(np.clip(2*(w*y-z*x),-1,1))
+    yaw=np.arctan2(2*(w*z+x*y),1-2*(y*y+z*z))
+    return np.degrees([yaw,pitch,roll])
+def q_angle_between(a,b):  # pointing error deg
+    d=abs(np.dot(q_norm(a),q_norm(b))); return np.degrees(2*np.arccos(np.clip(d,-1,1)))
+def q_slerp(a,b,t):
+    a,b=q_norm(a),q_norm(b); d=np.dot(a,b)
+    if d<0: b,d=-b,-d
+    if d>0.9995: return q_norm(a+t*(b-a))
+    th=np.arccos(d); return (np.sin((1-t)*th)*a+np.sin(t*th)*b)/np.sin(th)
+def q_propagate(q,omega_body,dt):  # omega rad/s body frame, constant over dt
+    w=np.linalg.norm(omega_body)
+    if w<1e-12: return q
+    dq=np.r_[np.cos(w*dt/2), np.sin(w*dt/2)*np.asarray(omega_body)/w]
+    return q_norm(q_mul(q,dq))
+
+# ---- orbits ----
+def period(a_km,mu=MU_E): return 2*np.pi*np.sqrt(a_km**3/mu)
+def v_circ(r_km,mu=MU_E): return np.sqrt(mu/r_km)
+def hohmann(r1,r2,mu=MU_E):
+    a=(r1+r2)/2; dv1=np.sqrt(mu/r1)*(np.sqrt(2*r2/(r1+r2))-1)
+    dv2=np.sqrt(mu/r2)*(1-np.sqrt(2*r1/(r1+r2))); return dv1,dv2,np.pi*np.sqrt(a**3/mu)
+def kepler_E(M,e,tol=1e-12):
+    E=M if e<0.8 else np.pi
+    for _ in range(50):
+        dE=(E-e*np.sin(E)-M)/(1-e*np.cos(E)); E-=dE
+        if abs(dE)<tol: break
+    return E
+def coe2rv(a,e,i,raan,argp,nu,mu=MU_E):  # angles deg -> r,v ECI km, km/s
+    i,raan,argp,nu=np.radians([i,raan,argp,nu]); p=a*(1-e*e)
+    r_pf=p/(1+e*np.cos(nu))*np.array([np.cos(nu),np.sin(nu),0])
+    v_pf=np.sqrt(mu/p)*np.array([-np.sin(nu),e+np.cos(nu),0])
+    cO,sO,ci,si,cw,sw=np.cos(raan),np.sin(raan),np.cos(i),np.sin(i),np.cos(argp),np.sin(argp)
+    R=np.array([[cO*cw-sO*sw*ci,-cO*sw-sO*cw*ci,sO*si],
+                [sO*cw+cO*sw*ci,-sO*sw+cO*cw*ci,-cO*si],
+                [sw*si,cw*si,ci]])
+    return R@r_pf, R@v_pf
+def propagate(r0,v0,t_end,dt=10,mu=MU_E,J2=False):
+    from scipy.integrate import solve_ivp
+    def f(t,y):
+        r=y[:3]; rn=np.linalg.norm(r); a=-mu*r/rn**3
+        if J2:
+            j2=1.08263e-3; z2=(r[2]/rn)**2; k=1.5*j2*mu*R_E**2/rn**5
+            a=a+k*r*np.array([5*z2-1,5*z2-1,5*z2-3])
+        return np.r_[y[3:],a]
+    t=np.append(np.arange(0,t_end,dt),t_end)
+    s=solve_ivp(f,(0,t_end),np.r_[r0,v0],t_eval=t,rtol=1e-10,atol=1e-10)
+    return s.t,s.y[:3].T,s.y[3:].T
+def ground_track(t,r,gmst0=0.0):
+    we=7.2921159e-5; lon=np.degrees(np.arctan2(r[:,1],r[:,0])-we*t-gmst0)
+    lat=np.degrees(np.arcsin(r[:,2]/np.linalg.norm(r,axis=1)))
+    return lat,(lon+180)%360-180
+def eclipse_cyl(r,sun_unit,R=R_E):  # cylindrical shadow, True = in shadow
+    s=np.asarray(sun_unit)/np.linalg.norm(sun_unit); proj=r@s
+    perp=np.linalg.norm(r-np.outer(proj,s),axis=1); return (proj<0)&(perp<R)
+def beta_eclipse_fraction(alt,beta_deg,R=R_E):  # circular orbit eclipse fraction
+    r=R+alt; b=np.radians(beta_deg); x=np.sqrt(alt*alt+2*R*alt)/(r*np.cos(b))
+    return 0.0 if abs(x)>=1 or np.cos(b)==0 else np.degrees(np.arccos(x))/180
+def plot_orbit_3d(r,R=R_E,save=None,title='orbit'):
+    import matplotlib.pyplot as plt
+    fig=plt.figure(figsize=(6,6)); ax=fig.add_subplot(projection='3d')
+    u,v=np.mgrid[0:2*np.pi:30j,0:np.pi:15j]
+    ax.plot_wireframe(R*np.cos(u)*np.sin(v),R*np.sin(u)*np.sin(v),R*np.cos(v),lw=.3,color='gray')
+    ax.plot(*r.T,lw=1); ax.set_box_aspect([1,1,1]); ax.set_title(title)
+    ax.set_xlabel('x km'); ax.set_ylabel('y km'); ax.set_zlabel('z km')
+    if save: fig.savefig(save,dpi=110,bbox_inches='tight')
+    return fig
+
+if __name__=='__main__':
+    q=q_from_axis_angle([0,0,1],90); print('rot x->',np.round(q_rotate(q,[1,0,0]),6))
+    print('dcm@x',np.round(q_to_dcm(q)@[1,0,0],6))
+    q2=q_mul(q_from_axis_angle([0,0,1],30),q_mul(q_from_axis_angle([0,1,0],20),q_from_axis_angle([1,0,0],10)))
+    print('euler zyx',np.round(q_to_euler_zyx(q2),6))
+    print('angle',round(q_angle_between(q,q_from_axis_angle([0,0,1],80)),6))
+    qp=np.array([1,0,0,0.]);
+    for _ in range(100): qp=q_propagate(qp,[0,0,np.radians(0.9)],1)
+    print('prop 100s at .9deg/s ->',np.round(q_to_euler_zyx(qp),6))
+    print('slerp half',np.round(q_to_euler_zyx(q_slerp([1,0,0,0],q,.5)),6))
+    print('LEO 500 km T min',round(period(R_E+500)/60,2),'v',round(v_circ(R_E+500),3))
+    print('Moon 200 km T min',round(period(R_M+200,MU_M)/60,2),'v',round(v_circ(R_M+200,MU_M),3))
+    print('GEO a km', round((MU_E*(86164.0905/2/np.pi)**2)**(1/3),1))
+    dv1,dv2,tof=hohmann(R_E+300,42164); print('Hohmann LEO300->GEO dv',round(dv1,3),round(dv2,3),'tof h',round(tof/3600,2))
+    print('Kepler E(M=1,e=.1)',round(kepler_E(1,0.1),6))
+    r0,v0=coe2rv(R_E+550,0.001,97.6,0,0,0); print('r0',np.round(r0,2),'|v|',round(np.linalg.norm(v0),4))
+    T=period(R_E+550); t,r,v=propagate(r0,v0,T,dt=10)
+    print('closure km',round(np.linalg.norm(r[-1]-r0),3))
+    E=np.linalg.norm(v,axis=1)**2/2-MU_E/np.linalg.norm(r,axis=1); print('energy drift',f'{np.ptp(E):.2e}')
+    lat,lon=ground_track(t,r); print('max lat',round(lat.max(),2))
+    sh=eclipse_cyl(r,[1,0,0]); print('eclipse frac (sun in orbit plane-ish)',round(sh.mean(),3),'analytic beta0',round(beta_eclipse_fraction(550,0),3))
+    t2,r2,_=propagate(r0,v0,86400,dt=60,J2=True)
+    h=np.cross(r2[-1],_[-1]); raan=np.degrees(np.arctan2(h[0],-h[1])); print('J2 RAAN drift deg/day',round(raan,3))
+    plot_orbit_3d(r,save='orbit3d.png',title='SSO 550 km, 1 rev')
+
+# ---- added drill round 10 (19 Dec): attitude from two vectors, lunar geometry helpers ----
+def q_from_dcm(R):
+    """Inverse of q_to_dcm (Shepperd, robust). Returns scalar-first q with w >= 0."""
+    R = np.asarray(R, float); tr = np.trace(R)
+    cands = [tr, R[0,0], R[1,1], R[2,2]]; i = int(np.argmax(cands))
+    if i == 0:
+        w = 0.5*np.sqrt(1+tr); x=(R[2,1]-R[1,2])/(4*w); y=(R[0,2]-R[2,0])/(4*w); z=(R[1,0]-R[0,1])/(4*w)
+    elif i == 1:
+        x = 0.5*np.sqrt(1+2*R[0,0]-tr); w=(R[2,1]-R[1,2])/(4*x); y=(R[0,1]+R[1,0])/(4*x); z=(R[0,2]+R[2,0])/(4*x)
+    elif i == 2:
+        y = 0.5*np.sqrt(1+2*R[1,1]-tr); w=(R[0,2]-R[2,0])/(4*y); x=(R[0,1]+R[1,0])/(4*y); z=(R[1,2]+R[2,1])/(4*y)
+    else:
+        z = 0.5*np.sqrt(1+2*R[2,2]-tr); w=(R[1,0]-R[0,1])/(4*z); x=(R[0,2]+R[2,0])/(4*z); y=(R[1,2]+R[2,1])/(4*z)
+    q = np.array([w,x,y,z]); return q_norm(q if w >= 0 else -q)
+
+def triad(b1, b2, r1, r2):
+    """TRIAD: body vectors b1 (primary, exact), b2 (secondary, best effort) and their reference-frame directions r1, r2.
+    Returns q such that q_rotate(q, b) = r (body -> reference). Primary = the more accurate / must-hold constraint."""
+    def frame(a, b):
+        a = np.asarray(a,float)/np.linalg.norm(a); c = np.cross(a, b); c /= np.linalg.norm(c)
+        return np.column_stack([a, c, np.cross(a, c)])
+    return q_from_dcm(frame(r1, r2) @ frame(b1, b2).T)
+
+def eclipse_max_minutes(alt_km, R=R_M, mu=MU_M):
+    """Longest shadow per orbit (beta = 0) and the |beta| above which there is no eclipse (cylindrical shadow)."""
+    T = period(R+alt_km, mu); f = beta_eclipse_fraction(alt_km, 0.0, R)
+    beta_star = np.degrees(np.arcsin(R/(R+alt_km)))
+    return T/60, f*T/60, beta_star
