@@ -472,3 +472,26 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R38.2: limit 0.6 never fires; Mann-Kendall p 1e-55. Theil-Sen alone 2.66 %/30d, CI excludes truth 3.00 because the 27.3-day term over 2.2 cycles biases the slope → Huber with sin/cos terms 3.14. Exam line: deseasonalise before trend, robust loss for safe-mode outliers.
 - R38.3: rolling MAD of first differences / training level > 1.5 at 47.98 h (true 48 h). Mean-decimated plot shows 23 mV p-p vs 888 mV min-max: noise looks gone on screen → plot min-max envelope.
 - Synthetic ‹U›.
+| 39 | R39.1 | signals: spectrum unfolding with punch-through | harder (cycle 4) | ~6 min (2 fixes) | 4 | pulse_kit.unfold_bayes (new) |
+| 39 | R39.2 | signals: truncated-mean dE/dx | harder (cycle 4) | ~2 min | 3 | pulse_kit.truncated_mean/separation_power (new) |
+| 39 | R39.3 | signals: CFD vs leading-edge timing | harder (cycle 4) | ~2 min | 3 | pulse_kit.cfd_time/leading_edge_time (new) |
+
+## Round 39 (19 Dec 19:37 UTC, stream B) detector signals cycle 4 — solver `code/r39.py`
+**R39.1 (12 pts)** Recover the GCR proton spectrum 25–400 MeV from BGO energy deposit. Protons above ~100 MeV punch through (deposit falls with energy).
+- Answer ‹V›: response matrix R[j,i] = P(meas j | true i) (eff 0.9), iterative Bayesian unfolding (D'Agostini) with few iterations as regularisation. BGO deposit alone: rank 8/12 (high-E punch-through overlaps low-E stoppers) → no method works (naive 156 %, Bayes ≥ 130 % rms error). Add a bottom-layer hit flag (L6/L7 = punched through) as a 2nd measured dimension: rank 11/12, Bayes 4 iterations 7.0 % (20 it 6.7 %, 200 it 8.4 % = noise amplification), naive 104 %. **Fixes during drill**: (1) first test used a flat true spectrum = the flat prior → fake 1 % success; (2) 1-D response degenerate → need extra observable. Falling spectrum E^−2.7 used (shape ‹U›).
+**R39.2 (8 pts)** Separate protons and helium using dE/dx from 4 DSSD layers.
+- Answer ‹V›: Landau (Moyal) tails inflate the plain mean; truncated mean (drop the largest of 4) p 1.037 ± 0.073, He 2.572 ± 0.181 → 11.1 σ vs mean 9.7 σ, median 9.6 σ. Same idea in ToT/dE-E pipelines; with only 4 samples drop 1.
+**R39.3 (8 pts)** Time-stamp BGO/SiPM pulses with amplitudes 0.1–1.0 to < 1 ns.
+- Answer ‹V›: leading edge at fixed threshold: walk −3.1 ns per unit amplitude, spread 1.01 ns (0.4–6.5 ns); constant fraction 30 % (time at 0.3·max, interpolated): spread 0.13 ns, no walk; jitter = noise / slope at the crossing. Digital CFD form y = f·x(t) − x(t−d) also in the kit.
+- Lesson R39: cycle-4 signals = check observability (rank of the response) before fitting, test with truth ≠ prior, robust estimators for heavy tails, walk-free timing.
+
+## Round 40 (stream A, 19 Dec 19:44 UTC) — pipeline design, cycle 4 (harder) — solver `code/r40.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 40 | R40.1 | firmware update changes HK packet layout | harder (cycle 4) | ~3 min (1 kit guard) | 4 | pipeline_kit.load_defs/decode_versioned (new) |
+| 40 | R40.2 | backlog ingest: commit per row vs batched | harder | ~1 min | 2 | pipeline_kit.bench_batches (new) |
+| 40 | R40.3 | bad calibration → reprocess list via lineage | harder | ~2 min | 3 | sql_kit.LINEAGE_DDL/AFFECTED_SQL (new) |
+
+- R40.1: definition table (apid, fmt_ver, valid_from/to, field, pos, width, a, b); select by packet OBT. Playback packet OBT 995 received at 1600: by receive time → v2 on v1 bytes. Fix: unpack_bits raised "negative shift" → added explicit length check ("needs 5 B, packet has 4 B"). Same-length reorder passes silently (temp +10 instead of −10) → put fmt_ver in the secondary header / validity check.
+- R40.2: file-backed SQLite: 1 758 rows/s per-row commit vs 125 600 (100) vs 923 000 (10 000). 30-day 1 Hz backlog: 25 min vs < 1 s. Commit = fsync; batch per packet file / per N s.
+- R40.3: WITH RECURSIVE over lineage(child,parent), UNION dedupes diamond (L2 reads calib directly too) → L1/L2 days 3–5 + L3 month; week-10 quicklook (days 6–7) untouched. Store code sha + calib version per product.

@@ -110,3 +110,9 @@ R37.3 hot-strip top-k with Count-Min sketch + candidate set vs exact, overcount 
 R38.1 quantised 12-bit thermistor: stuck detection min run from P(same)=0.33 -> L=13 (naive L=5 = 799 false), bit flips via XOR single-bit vs median
 R38.2 heater duty per orbit 60 d creep +3 %/30d with 27.3 d term + safe-mode outliers: Theil-Sen biased 2.66, Huber + sin/cos 3.14, MK p 1e-55, limit 0.6 never hits
 R38.3 bias-voltage noise doubles: rolling MAD-of-diff ratio detects at 47.98 h; mean-decimated plot p-p 23 mV vs min-max 888 mV
+R39.1 unfold proton spectrum from BGO deposit with punch-through: 1-D degenerate, + bottom-layer flag → Bayes 4 it 7 %
+R39.2 dE/dx 4 DSSD layers Landau tails: truncated mean (drop max) 11.1 σ vs mean 9.7 σ p/He
+R39.3 SiPM/BGO pulse timing: leading-edge walk 1.0 ns spread vs CFD 30 % 0.13 ns
+R40.1 firmware changes HK layout: versioned packet definitions (MIB/XTCE-like) chosen by packet OBT not receive time; length guard; same-length reorder = silent garbage → fmt_ver in sec header
+R40.2 SQLite ingest commit per row 1.8k rows/s vs batch 100 126k vs 10k 923k rows/s; 30-day 1 Hz backlog 25 min vs <1 s
+R40.3 bad calib v3 → recursive CTE over lineage (diamond, UNION dedupe): L1/L2 days 3-5 + monthly L3, not weekly QL

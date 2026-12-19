@@ -446,3 +446,49 @@ def scan_dropbox(folder):
         if len(b) != man[f]['size'] or _hl.sha256(b).hexdigest() != man[f]['sha256']: bad.append(f); continue
         ok.append(f)
     return dict(ok=ok, partial=partial, bad=bad, unlisted=unlisted)
+
+
+# ---- R40: versioned packet definitions (MIB/XTCE-like) + batched DB writes ----
+PKTDEF_DDL = """
+CREATE TABLE pktdef(apid INT, fmt_ver INT, valid_from REAL, valid_to REAL,
+                    name TEXT, pos INT, width INT, a REAL, b REAL,
+                    PRIMARY KEY(apid, fmt_ver, name));
+"""
+
+def load_defs(db, rows):
+    db.executescript(PKTDEF_DDL)
+    db.executemany('INSERT INTO pktdef VALUES (?,?,?,?,?,?,?,?,?)', rows)
+
+
+def decode_versioned(db, apid, t, data: bytes, force_ver=None):
+    """Pick the definition valid at packet time t (or force_ver), unpack fields in pos order,
+    apply eng = a*raw + b. Returns (fmt_ver, {name: eng})."""
+    if force_ver is None:
+        r = db.execute('SELECT fmt_ver FROM pktdef WHERE apid=? AND valid_from<=? AND ?<valid_to '
+                       'GROUP BY fmt_ver ORDER BY fmt_ver DESC LIMIT 1', (apid, t, t)).fetchone()
+        if r is None: raise KeyError(f'no definition for apid {apid} at {t}')
+        ver = r[0]
+    else:
+        ver = force_ver
+    f = db.execute('SELECT name, width, a, b FROM pktdef WHERE apid=? AND fmt_ver=? ORDER BY pos',
+                   (apid, ver)).fetchall()
+    nbits = sum(w for _, w, _, _ in f)
+    if (nbits + 7) // 8 != len(data):   # length check = cheap guard against wrong definition
+        raise ValueError(f'apid {apid} fmt_ver {ver} needs {(nbits + 7) // 8} B, packet has {len(data)} B')
+    raw = unpack_bits(data, [w for _, w, _, _ in f])
+    return ver, {n: a * v + b for (n, _, a, b), v in zip(f, raw)}
+
+
+def bench_batches(rows, sizes=(1, 100, 10000), path=None):
+    """Insert rows into SQLite with commit every `size` rows. Returns {size: rows/s}.
+    Use a file path for realistic fsync cost (':memory:' hides it)."""
+    import time, os, tempfile
+    out = {}
+    for s in sizes:
+        p = path or os.path.join(tempfile.mkdtemp(), 'b.db')
+        db = sqlite3.connect(p); db.execute('CREATE TABLE ev(t REAL, ch INT, adc INT)')
+        t0 = time.perf_counter()
+        for i in range(0, len(rows), s):
+            db.executemany('INSERT INTO ev VALUES (?,?,?)', rows[i:i + s]); db.commit()
+        out[s] = len(rows) / (time.perf_counter() - t0); db.close(); os.remove(p)
+    return out

@@ -163,3 +163,21 @@ WITH s AS (
   FROM hk WINDOW w AS (PARTITION BY channel ORDER BY t ROWS BETWEEN 60 PRECEDING AND 1 PRECEDING))
 SELECT channel, t, value, (value - m) / SQRT(MAX(m2 - m*m, 1e-12)) AS z
 FROM s WHERE n = 60 AND ABS((value - m) / SQRT(MAX(m2 - m*m, 1e-12))) > :k ORDER BY channel, t;"""
+
+
+# ---- R40.3: lineage graph + recursive impact query ----
+LINEAGE_DDL = """
+CREATE TABLE product(id TEXT PRIMARY KEY, level TEXT, day TEXT, code_sha TEXT);
+CREATE TABLE lineage(child TEXT, parent TEXT, PRIMARY KEY(child, parent));
+"""
+# all products downstream of any seed (e.g. calib 'cal:v3'), with depth; UNION dedupes diamonds
+AFFECTED_SQL = """
+WITH RECURSIVE down(id, depth) AS (
+  SELECT child, 1 FROM lineage WHERE parent = :seed
+  UNION
+  SELECT l.child, d.depth + 1 FROM lineage l JOIN down d ON l.parent = d.id
+)
+SELECT p.id, p.level, p.day, MIN(d.depth) AS depth
+FROM down d JOIN product p ON p.id = d.id
+GROUP BY p.id ORDER BY p.level, p.day, p.id;
+"""
