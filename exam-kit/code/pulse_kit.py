@@ -149,3 +149,41 @@ def sipm_saturation(npe, ncells):
 def sipm_desaturate(nfired, ncells):
     """Inverse: npe = -N ln(1 - nfired/N). Diverges near nfired -> N: flag > 0.9 N as saturated."""
     f = np.clip(np.asarray(nfired, float) / ncells, 0, 0.999999); return -ncells * np.log(1 - f)
+
+
+# ---------------------------------------------------------------- drill R39 helpers
+def unfold_bayes(measured, R, prior=None, iters=4):
+    """Iterative Bayesian unfolding (D'Agostini). R[j, i] = P(measured bin j | true bin i) (columns sum to
+    efficiency eps_i <= 1). Few iterations = implicit regularisation (stop when the change is small). Returns true counts."""
+    m = np.asarray(measured, float); R = np.asarray(R, float); eps = R.sum(0)
+    t = np.full(R.shape[1], m.sum() / R.shape[1]) if prior is None else np.asarray(prior, float)
+    for _ in range(iters):
+        fold = R @ t; fold[fold == 0] = 1e-12
+        t = t / np.where(eps > 0, eps, 1) * (R.T @ (m / fold))
+    return t
+
+def truncated_mean(dedx, drop_high=1):
+    """dE/dx estimator from N layers: drop the `drop_high` largest samples (Landau tail) then average."""
+    x = np.sort(np.asarray(dedx, float), axis=-1); return x[..., :x.shape[-1] - drop_high].mean(-1)
+
+def separation_power(a, b):
+    """|mean_a - mean_b| / sqrt((var_a + var_b)/2): how many sigma two populations are apart."""
+    return abs(np.mean(a) - np.mean(b)) / np.sqrt((np.var(a) + np.var(b)) / 2)
+
+def cfd_time(wave, frac=0.3, delay=None, dt=1.0, thr=None):
+    """Digital constant-fraction discriminator: y = frac*x(t) - x(t-delay) (inverted-delayed form), zero crossing by
+    linear interpolation after the arming threshold. If delay is None use the amplitude-fraction method:
+    time where x crosses frac*max (also walk-free). Returns time in units of dt (NaN if none)."""
+    x = np.asarray(wave, float)
+    if delay is None:
+        lvl = frac * x.max(); k = int(np.argmax(x >= lvl))
+        if k == 0: return np.nan
+        return (k - 1 + (lvl - x[k - 1]) / (x[k] - x[k - 1])) * dt
+    y = frac * x[delay:] - x[:-delay]; arm = np.argmax(x[delay:] > (thr if thr else 0.1 * x.max()))
+    s = np.nonzero((y[arm:-1] > 0) & (y[arm + 1:] <= 0))[0]
+    if not len(s): return np.nan
+    k = arm + s[0]; return (k + delay + y[k] / (y[k] - y[k + 1])) * dt
+
+def leading_edge_time(wave, thr, dt=1.0):
+    x = np.asarray(wave, float); k = int(np.argmax(x >= thr))
+    return np.nan if k == 0 else (k - 1 + (thr - x[k - 1]) / (x[k] - x[k - 1])) * dt

@@ -460,3 +460,27 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 **R37.3 (8 pts)** Find the noisiest strips onboard with fixed memory (no per-key table for 10⁶ keys).
 - Answer ‹V›: Count-Min sketch 4×128 counters + top-5 candidate set; 200 k hits over 224 channels: CM top-3 = exact top-3 (17, 101, 150), counts ≥ exact (one-sided error, 8656 vs 8006 ≤ e·N/w). Memory fixed (512 counters) whatever the key space.
 - Lesson R37: cycle-4 coding = reliability maths checked by Monte Carlo (with enough statistics), scheduling as sweep line, and sketch data structures for bounded memory.
+
+## Round 38 (stream A, 19 Dec 19:30 UTC) — telemetry plotting + anomaly, cycle 4 (harder) — solver `code/r38.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 38 | R38.1 | stuck sensor + bit flips in quantised 12-bit HK | harder (cycle 4) | ~3 min (1 MAD fix) | 4 | tmkit.stuck_flags, bitflip_flags (new) |
+| 38 | R38.2 | heater duty-cycle creep over 60 days | harder | ~3 min (1 method fix) | 4 | tmkit.duty_per_window, trend_test (new) + HuberRegressor |
+| 38 | R38.3 | noise doubles; decimation hides it | harder | ~1 min | 3 | tmkit.noise_ratio (new) + stream_kit.minmax_decimate |
+
+- R38.1: run length L from healthy P(same): p^L·86400 < 0.1/day → L=13; naive L=5 gives 799 false samples. Bit flip = raw XOR local median has one bit set → found bits 9, 6, 11 exactly. Fix: quantised noise makes MAD 0 → floor 1 LSB (else thousands of false flips).
+- R38.2: limit 0.6 never fires; Mann-Kendall p 1e-55. Theil-Sen alone 2.66 %/30d, CI excludes truth 3.00 because the 27.3-day term over 2.2 cycles biases the slope → Huber with sin/cos terms 3.14. Exam line: deseasonalise before trend, robust loss for safe-mode outliers.
+- R38.3: rolling MAD of first differences / training level > 1.5 at 47.98 h (true 48 h). Mean-decimated plot shows 23 mV p-p vs 888 mV min-max: noise looks gone on screen → plot min-max envelope.
+- Synthetic ‹U›.
+| 39 | R39.1 | signals: spectrum unfolding with punch-through | harder (cycle 4) | ~6 min (2 fixes) | 4 | pulse_kit.unfold_bayes (new) |
+| 39 | R39.2 | signals: truncated-mean dE/dx | harder (cycle 4) | ~2 min | 3 | pulse_kit.truncated_mean/separation_power (new) |
+| 39 | R39.3 | signals: CFD vs leading-edge timing | harder (cycle 4) | ~2 min | 3 | pulse_kit.cfd_time/leading_edge_time (new) |
+
+## Round 39 (19 Dec 19:37 UTC, stream B) detector signals cycle 4 — solver `code/r39.py`
+**R39.1 (12 pts)** Recover the GCR proton spectrum 25–400 MeV from BGO energy deposit. Protons above ~100 MeV punch through (deposit falls with energy).
+- Answer ‹V›: response matrix R[j,i] = P(meas j | true i) (eff 0.9), iterative Bayesian unfolding (D'Agostini) with few iterations as regularisation. BGO deposit alone: rank 8/12 (high-E punch-through overlaps low-E stoppers) → no method works (naive 156 %, Bayes ≥ 130 % rms error). Add a bottom-layer hit flag (L6/L7 = punched through) as a 2nd measured dimension: rank 11/12, Bayes 4 iterations 7.0 % (20 it 6.7 %, 200 it 8.4 % = noise amplification), naive 104 %. **Fixes during drill**: (1) first test used a flat true spectrum = the flat prior → fake 1 % success; (2) 1-D response degenerate → need extra observable. Falling spectrum E^−2.7 used (shape ‹U›).
+**R39.2 (8 pts)** Separate protons and helium using dE/dx from 4 DSSD layers.
+- Answer ‹V›: Landau (Moyal) tails inflate the plain mean; truncated mean (drop the largest of 4) p 1.037 ± 0.073, He 2.572 ± 0.181 → 11.1 σ vs mean 9.7 σ, median 9.6 σ. Same idea in ToT/dE-E pipelines; with only 4 samples drop 1.
+**R39.3 (8 pts)** Time-stamp BGO/SiPM pulses with amplitudes 0.1–1.0 to < 1 ns.
+- Answer ‹V›: leading edge at fixed threshold: walk −3.1 ns per unit amplitude, spread 1.01 ns (0.4–6.5 ns); constant fraction 30 % (time at 0.3·max, interpolated): spread 0.13 ns, no walk; jitter = noise / slope at the crossing. Digital CFD form y = f·x(t) − x(t−d) also in the kit.
+- Lesson R39: cycle-4 signals = check observability (rank of the response) before fitting, test with truth ≠ prior, robust estimators for heavy tails, walk-free timing.

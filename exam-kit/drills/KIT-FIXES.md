@@ -41,3 +41,5 @@
 - R35 (19 Dec 19:20 UTC): fe_kit.js lambertBin, fluxMap, visibleRows, toLab, minDeltaE (Machado CVD). Tested by drills/code/r35_test.js.
 | 36 | code/ai_edge_kit.py | ADDED gain_from_peak, active_learning, bootstrap_ci | r36.py asserts |
 - R37 (19 Dec 19:35 UTC): onboard_kit tmr_vote, tmr_fail_prob, tmr_mc, plan_modes, CountMinTopK. Tested by drills/code/r37.py.
+| 38 | code/tmkit.py | ADDED stuck_flags, bitflip_flags (MAD floor 1 LSB), duty_per_window, trend_test, noise_ratio | r38.py asserts |
+- R39 (19 Dec 19:50 UTC): pulse_kit unfold_bayes, truncated_mean, separation_power, cfd_time, leading_edge_time. Tested by drills/code/r39.py.

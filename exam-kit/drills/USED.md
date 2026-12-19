@@ -107,3 +107,9 @@ R36.3 8 labelled anomalies, IsolationForest at 1 % FA: recall 2/8, bootstrap [0,
 R37.1 TMR vote + scrubbing: P(uncorrectable) vs scrub interval (linear in T), MC check 154 vs 154
 R37.2 instrument mode timeline from overlapping prioritized requests (sweep line)
 R37.3 hot-strip top-k with Count-Min sketch + candidate set vs exact, overcount bound
+R38.1 quantised 12-bit thermistor: stuck detection min run from P(same)=0.33 -> L=13 (naive L=5 = 799 false), bit flips via XOR single-bit vs median
+R38.2 heater duty per orbit 60 d creep +3 %/30d with 27.3 d term + safe-mode outliers: Theil-Sen biased 2.66, Huber + sin/cos 3.14, MK p 1e-55, limit 0.6 never hits
+R38.3 bias-voltage noise doubles: rolling MAD-of-diff ratio detects at 47.98 h; mean-decimated plot p-p 23 mV vs min-max 888 mV
+R39.1 unfold proton spectrum from BGO deposit with punch-through: 1-D degenerate, + bottom-layer flag → Bayes 4 it 7 %
+R39.2 dE/dx 4 DSSD layers Landau tails: truncated mean (drop max) 11.1 σ vs mean 9.7 σ p/He
+R39.3 SiPM/BGO pulse timing: leading-edge walk 1.0 ns spread vs CFD 30 % 0.13 ns
