@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Telemetry viewer: paste values, plot, flag anomalies</title>
+<style>
+  :root { --bg:#fff; --fg:#1d2433; --mut:#6b7280; --grid:#e5e7eb; --line:#2563eb; --bad:#dc2626; --lim:#f59e0b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111418; --fg:#e5e7eb; --mut:#9ca3af; --grid:#2a2f37; --line:#60a5fa; --bad:#f87171; --lim:#fbbf24; } }
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--fg); }
+  header { padding: 12px 16px; border-bottom: 1px solid var(--grid); }
+  main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  textarea { width: 100%; height: 220px; font: 12px ui-monospace, monospace; box-sizing: border-box; background: var(--bg); color: var(--fg); border: 1px solid var(--grid); border-radius: 6px; padding: 6px; }
+  label { display: block; margin-top: 10px; color: var(--mut); font-size: 12px; }
+  input { width: 100%; box-sizing: border-box; }
+  input, select, button { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--grid); background: var(--bg); color: var(--fg); }
+  button { cursor: pointer; margin-top: 10px; margin-right: 6px; }
+  .row { display: flex; gap: 6px; } .row > * { flex: 1; min-width: 0; }
+  .chart { margin-bottom: 18px; } .chart h3 { margin: 0 0 4px; font-size: 13px; }
+  svg { width: 100%; height: 220px; display: block; }
+  table { border-collapse: collapse; font-size: 12px; width: 100%; }
+  td, th { border-bottom: 1px solid var(--grid); padding: 3px 6px; text-align: right; } th:first-child, td:first-child { text-align: left; }
+  .mut { color: var(--mut); font-size: 12px; }
+</style>
+</head>
+<body>
+<header><b>Telemetry viewer</b> <span class="mut">paste CSV / TSV / space table / plain list → plot each numeric column, draw limits, flag anomalies (limit, robust z on detrended residual, jump, stuck)</span></header>
+<main>
+<section>
+  <label for="data">Data (first row may be a header; a column named time/t/timestamp is used as x)</label>
+  <textarea id="data">time,temp_C,bus_V,count_rate
+0,20.1,28.01,48
+1,20.4,28.00,52
+2,20.8,27.99,50
+3,21.1,28.02,47
+4,21.6,28.01,55
+5,33.9,28.00,51
+6,22.4,27.98,49
+7,22.9,28.00,53
+8,23.2,28.00,50
+9,23.6,28.00,48
+10,24.0,28.00,410
+11,24.3,28.00,300
+12,24.9,28.00,190
+13,25.1,28.00,120
+14,25.6,28.01,70
+15,25.9,27.99,52</textarea>
+  <label>Limits per column, one per line: <code>col,low,high</code> (blank = none)</label>
+  <textarea id="limits" style="height:60px">temp_C,-20,30
+bus_V,27.5,28.5</textarea>
+  <div class="row">
+    <div><label for="k">robust-z k</label><input id="k" type="number" value="3.5" step="0.5"></div>
+    <div><label for="w">detrend window</label><input id="w" type="number" value="7" step="2"></div>
+    <div><label for="stuck">stuck n</label><input id="stuck" type="number" value="6"></div>
+  </div>
+  <button id="run">Plot</button><button id="csv">Download flags CSV</button>
+  <p class="mut">Method: residual r = x − rolling median(w); robust z = 0.6745·(r − median r)/MAD(r); flag |z| &gt; k. Also out-of-limit, jump &gt; 5·MAD of differences, and stuck (same value n samples).</p>
+</section>
+<section>
+  <div id="stats"></div>
+  <div id="charts"></div>
+</section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let lastFlags = null;
+
+  function parse(text) {
+    const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+    if (!lines.length) return { cols: [], rows: [] };
+    const sep = lines[0].includes(",") ? "," : lines[0].includes("\t") ? "\t" : /\s+/;
+    const split = l => l.trim().split(sep).map(s => s.trim());
+    if (lines.length === 1) {
+      const v = split(lines[0]).map(Number);
+      return { cols: ["t", "value"], rows: v.map((x, i) => [i, x]) };
+    }
+    let head = split(lines[0]); const isHead = head.some(h => h !== "" && isNaN(Number(h)));
+    const body = (isHead ? lines.slice(1) : lines).map(split);
+    if (!isHead) head = ["t"].concat(body[0].slice(1).map((_, i) => "v" + (i + 1)));
+    return { cols: head, rows: body };
+  }
+  const median = a => { const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const mad = a => { const m = median(a); return median(a.map(x => Math.abs(x - m))); };
+
+  function flagsFor(y, lim, k, w, stuckN) {
+    const n = y.length, h = Math.floor(w / 2), f = new Array(n).fill("");
+    const base = y.map((_, i) => median(y.slice(Math.max(0, i - h), Math.min(n, i + h + 1))));
+    const r = y.map((v, i) => v - base[i]); const mr = median(r), sdv = a => { const m = a.reduce((p, q) => p + q, 0) / a.length; return Math.sqrt(a.reduce((p, q) => p + (q - m) ** 2, 0) / a.length); };
+    const q = Math.min(...y.map((v, i) => i ? Math.abs(v - y[i - 1]) : Infinity).filter(v => v > 0), Infinity);
+    const sr = Math.max(mad(r) || sdv(r) / 1.4826 || 1, isFinite(q) ? q : 0); // floor at quantisation step
+    const d = y.map((v, i) => i ? Math.abs(v - y[i - 1]) : 0); const md = (mad(d.slice(1)) || sdv(d.slice(1)) || 1) * 5 + median(d.slice(1));
+    let run = 0;
+    for (let i = 0; i < n; i++) {
+      const why = [];
+      if (lim && ((lim[0] !== null && y[i] < lim[0]) || (lim[1] !== null && y[i] > lim[1]))) why.push("limit");
+      if (Math.abs(0.6745 * (r[i] - mr) / sr) > k) why.push("z");
+      if (i && d[i] > md) why.push("jump");
+      run = i && y[i] === y[i - 1] ? run + 1 : 0;
+      if (run >= stuckN - 1) { why.push("stuck"); for (let j = i - run; j < i; j++) if (!f[j].includes("stuck")) f[j] += (f[j] ? "+" : "") + "stuck"; }
+      f[i] = why.join("+");
+    }
+    return f;
+  }
+
+  function svgChart(x, y, flags, lim, name) {
+    const W = 800, H = 220, L = 52, R = 10, T = 10, B = 26;
+    const xs = x.map(Number), xmin = Math.min(...xs), xmax = Math.max(...xs);
+    let ys = y.slice(); if (lim) { if (lim[0] !== null) ys.push(lim[0]); if (lim[1] !== null) ys.push(lim[1]); }
+    let ymin = Math.min(...ys), ymax = Math.max(...ys); const pad = (ymax - ymin) * 0.08 || 1; ymin -= pad; ymax += pad;
+    const X = v => L + (v - xmin) / ((xmax - xmin) || 1) * (W - L - R), Y = v => T + (1 - (v - ymin) / (ymax - ymin)) * (H - T - B);
+    const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", name + " time series");
+    const el = (tag, at, txt) => { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (txt !== undefined) e.textContent = txt; svg.appendChild(e); return e; };
+    for (let i = 0; i <= 4; i++) { const v = ymin + i * (ymax - ymin) / 4, yy = Y(v);
+      el("line", { x1: L, x2: W - R, y1: yy, y2: yy, stroke: "var(--grid)" }); el("text", { x: L - 6, y: yy + 4, "text-anchor": "end", "font-size": 11, fill: "var(--mut)" }, +v.toPrecision(4)); }
+    for (let i = 0; i <= 5; i++) { const v = xmin + i * (xmax - xmin) / 5; el("text", { x: X(v), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: "var(--mut)" }, +v.toPrecision(4)); }
+    if (lim) lim.forEach(v => { if (v !== null) el("line", { x1: L, x2: W - R, y1: Y(v), y2: Y(v), stroke: "var(--lim)", "stroke-dasharray": "6 4", "stroke-width": 1.5 }); });
+    el("polyline", { points: xs.map((v, i) => X(v) + "," + Y(y[i])).join(" "), fill: "none", stroke: "var(--line)", "stroke-width": 1.8 });
+    xs.forEach((v, i) => { if (flags[i]) { const c = el("circle", { cx: X(v), cy: Y(y[i]), r: 4.5, fill: "var(--bad)" }); el("title", {}, ""); c.appendChild(svg.lastChild).textContent = `${name} @ ${v}: ${y[i]} [${flags[i]}]`; } });
+    return svg;
+  }
+
+  function run() {
+    const { cols, rows } = parse($("data").value); const charts = $("charts"); charts.replaceChildren();
+    if (!cols.length) return;
+    const tIdx = cols.findIndex(c => /^(t|time|timestamp|utc|datetime|date)$/i.test(c));
+    const x = rows.map((r, i) => tIdx >= 0 ? (isNaN(Number(r[tIdx])) ? i : Number(r[tIdx])) : i);
+    const lims = {}; $("limits").value.split(/\n/).forEach(l => { const p = l.split(",").map(s => s.trim()); if (p[0]) lims[p[0]] = [p[1] === "" || p[1] === undefined ? null : Number(p[1]), p[2] === "" || p[2] === undefined ? null : Number(p[2])]; });
+    const k = Number($("k").value), w = Math.max(3, Number($("w").value) | 1), sn = Number($("stuck").value);
+    const stat = document.createElement("table"); const hr = stat.insertRow(); ["column", "n", "mean", "std", "min", "max", "flags"].forEach(h => { const th = document.createElement("th"); th.textContent = h; hr.appendChild(th); });
+    lastFlags = { x, cols: [], flags: [] };
+    cols.forEach((c, ci) => {
+      if (ci === tIdx) return; const y = rows.map(r => Number(r[ci])); if (y.some(isNaN)) return;
+      const f = flagsFor(y, lims[c], k, w, sn); lastFlags.cols.push(c); lastFlags.flags.push(f);
+      const mu = y.reduce((a, b) => a + b, 0) / y.length, sd = Math.sqrt(y.reduce((a, b) => a + (b - mu) ** 2, 0) / (y.length - 1 || 1));
+      const tr = stat.insertRow(); [c, y.length, mu.toFixed(3), sd.toFixed(3), Math.min(...y), Math.max(...y), f.filter(Boolean).length].forEach(v => { tr.insertCell().textContent = v; });
+      const box = document.createElement("div"); box.className = "chart"; const h = document.createElement("h3");
+      h.textContent = `${c}  (${f.filter(Boolean).length} flagged)`; box.appendChild(h); box.appendChild(svgChart(x, y, f, lims[c], c)); charts.appendChild(box);
+    });
+    $("stats").replaceChildren(stat);
+  }
+  function csv() {
+    if (!lastFlags) return; const L = [["x"].concat(lastFlags.cols).join(",")];
+    lastFlags.x.forEach((v, i) => L.push([v].concat(lastFlags.flags.map(f => f[i])).join(",")));
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([L.join("\n")], { type: "text/csv" })); a.download = "flags.csv"; a.click();
+  }
+  $("run").addEventListener("click", run); $("csv").addEventListener("click", csv); run();
+})();
+</script>
+</body>
+</html>

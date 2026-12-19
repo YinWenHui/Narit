@@ -1,0 +1,36 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>three.js orbit + attitude</title>
+<style>body{margin:0;background:#000}#hud{position:fixed;top:8px;left:8px;color:#fff;font:12px monospace}</style>
+<script type="importmap">{"imports":{
+ "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+ "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head>
+<body><div id="hud"></div><script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+const R=1, ALT=550/6378, MU=1, r0=R+ALT;             // scaled units: Earth radius = 1
+const scene=new THREE.Scene(), cam=new THREE.PerspectiveCamera(45,innerWidth/innerHeight,0.01,100);
+cam.position.set(3,2,3); cam.up.set(0,0,1);
+const rnd=new THREE.WebGLRenderer({antialias:true}); rnd.setSize(innerWidth,innerHeight); document.body.appendChild(rnd.domElement);
+new OrbitControls(cam,rnd.domElement);
+scene.add(new THREE.AmbientLight(0xffffff,0.3)); const sun=new THREE.DirectionalLight(0xffffff,1.5); sun.position.set(10,0,0); scene.add(sun);
+const earth=new THREE.Mesh(new THREE.SphereGeometry(R,48,24),new THREE.MeshStandardMaterial({color:0x2563eb,wireframe:false}));
+earth.rotation.x=Math.PI/2; scene.add(earth);
+scene.add(new THREE.AxesHelper(1.6));
+// orbit ring: inclination i, RAAN Ω
+const inc=THREE.MathUtils.degToRad(97.6), raan=0;
+const plane=new THREE.Group(); plane.rotation.set(0,0,raan); const tilt=new THREE.Group(); tilt.rotation.x=inc; plane.add(tilt); scene.add(plane);
+const pts=[]; for(let k=0;k<=128;k++){const a=k/128*2*Math.PI; pts.push(new THREE.Vector3(r0*Math.cos(a),r0*Math.sin(a),0));}
+tilt.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0xfacc15})));
+// spacecraft: box + panel + body axes; nadir-pointing (body -z toward Earth)
+const sc=new THREE.Group(); sc.add(new THREE.Mesh(new THREE.BoxGeometry(.06,.04,.05),new THREE.MeshStandardMaterial({color:0xcbd5e1})));
+const pan=new THREE.Mesh(new THREE.BoxGeometry(.03,.12,.002),new THREE.MeshStandardMaterial({color:0x1e40af})); pan.position.y=.08; sc.add(pan);
+sc.add(new THREE.AxesHelper(.12)); tilt.add(sc);
+const n=Math.sqrt(MU/r0**3); let t=0; const hud=document.getElementById('hud');
+function loop(){ t+=0.02; const th=n*t;
+  sc.position.set(r0*Math.cos(th),r0*Math.sin(th),0);
+  // LVLH attitude: x along velocity, z to nadir, y = z × x
+  const z=sc.position.clone().negate().normalize(), x=new THREE.Vector3(-Math.sin(th),Math.cos(th),0), y=new THREE.Vector3().crossVectors(z,x);
+  sc.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,y,z));
+  const q=sc.quaternion; hud.textContent=`θ=${(th*180/Math.PI%360).toFixed(1)}°  q(local)=[${[q.w,q.x,q.y,q.z].map(v=>v.toFixed(3)).join(', ')}]`;
+  rnd.render(scene,cam); requestAnimationFrame(loop);}
+loop(); addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();rnd.setSize(innerWidth,innerHeight);});
+</script></body></html>

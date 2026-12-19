@@ -1,0 +1,17 @@
+# Kit fixes from drills
+| round | file | change | test |
+|---|---|---|---|
+| 1 | code/design_kit.py (NEW) | fmea(), mermaid_eam(), store_forward(), group_alarms() | r01.py passes, asserts on drain + grouping (child-first order too) |
+| 2 | code/sql_kit.py (NEW) | explain, timed, CALIB_DDL + calib_at (bitemporal), RECAL_EVENTS_SQL, retention | r02.py asserts incl. retro-fix trap; ORDER BY bug fixed during drill |
+| 2 | blueprints/bp2_database/README.md | appended 'Drill extension' section (tuning, bitemporal, retention) | — |
+| 3 | code/stream_kit.py (NEW) | WatermarkWindows, TxConsumer, keyset_page, minmax_decimate, TokenBucket | r03.py asserts (exact means, crash/replay counts, spike kept, bucket counts) |
+| 3 | blueprints/bp3_backend/README.md | appended 'Drill extension' (streaming correctness, large ranges) | — |
+| 4 | code/ops_console.html (NEW) | hit map, ring buffer, alarm FSM, sim | drills/code/r04_test.js Playwright: correctness + 60 fps + FSM, 0 JS errors |
+| 4 | blueprints/bp4_frontend/README.md | appended 'Drill extension' | — |
+- R6 (19 Dec 10:20 UTC): pipeline_kit.frame_sync (ASM search+flywheel, CRC gate), stream_kit.downlink_plan (heap scheduler), calc_kit.simulate_dead_time (non-/paralyzable). Tested by drills/code/r06.py (all asserts pass).
+| 5 | code/ai_edge_kit.py (NEW) | mlp_budget, quantize_int8, int8_forward, pot_threshold, mahalanobis_shrunk | r05.py asserts (AUC gap <0.02, POT within 25% of true, LW beats empirical) |
+- R7 (19 Dec 10:40 UTC): tmkit.context_residual_flags, geo_baseline_flags (lat/lon bin → lat band → global fallback, returns src), n_of_m, n_of_m_fa_prob. Tested by drills/code/r07.py (all asserts pass).
+| 8 | code/pulse_kit.py (NEW) | make_pulses, trapezoid, energy_from_trap, fast_trigger, pileup_flags, flattop_flags, fit_doublet | r08.py asserts; fixed during drill: fast k >= rise, trigger lag, doublet gain degeneracy |
+- R9 (19 Dec 10:50 UTC): pipeline_kit cuc_decode/cuc_encode/time_correlate (lower-envelope)/obt_epochs (+ numpy import fix), sql_kit GAP_SQL + gap_report. Tested by drills/code/r09.py; check_env.py still passes.
+| 10 | code/gnc_kit.py | ADDED q_from_dcm (Shepperd), triad(), eclipse_max_minutes() | r10.py asserts + 200 random q round trips |
+- R11 (19 Dec 11:05 UTC): design_kit merge_best, event_budget, backlog_drain. Tested by drills/code/r11.py. Note: MATCH lunar orbit = no SAA (R7.2 is LEO-only).
