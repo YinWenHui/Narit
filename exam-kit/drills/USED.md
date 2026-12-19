@@ -122,3 +122,9 @@ R41.3 solar panel orbit-avg factor vs beta: body-fixed zenith vs 1-axis vs 2-axi
 R42.1 SPOF hunt MATCH→dashboard graph (BFS node removal): 7 SPOFs → after dual ingest/DB replica/2 API only CE7, CNSA GS, CNSA DC (outside NARIT)
 R42.2 archive backup options RPO / site-loss RPO / RTO: same-room NAS inf, cloud 25 h / 28 h restore, tiered hot-first + L0 re-fetch 2.5 h
 R42.3 storage plan 5 (+3) yr: L0 + L1/L2 versions x replicas, baseline 8 TB vs pessimistic 115 TB (x14)
+R43.1 gaps-and-islands HV-on runs (ROW_NUMBER difference) + telemetry-gap split (LAG dt > max_gap)
+R43.2 events in OBS mode minus bad-quality intervals: naive EXISTS vs R*Tree (float32!) vs as-of + bounded range x39
+R43.3 exact per-day p95 in SQLite via ROW_NUMBER/COUNT window == numpy
+R44.1 cache stampede: 200 dashboards, naive 200 queries vs single-flight 1 vs stale-while-revalidate 1 background (0.03 s)
+R44.2 SSE fan-out, 1 slow client: bounded per-client deque, drop-oldest + RESYNC marker, 50 fast clients unaffected
+R44.3 SQLite lease job queue (UPDATE..RETURNING / SKIP LOCKED): crash → re-lease, heartbeat, fenced zombie completion

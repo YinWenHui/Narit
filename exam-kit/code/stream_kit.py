@@ -343,3 +343,75 @@ SELECT p.* FROM product p
 WHERE :role = 'narit_team'
    OR (:role = 'partner' AND p.partner_share = 1)
    OR (:role = 'public' AND p.level >= 2 AND julianday(:now) - julianday(p.t_end) >= :embargo_days)"""
+
+
+# ---- R44: single-flight cache, slow-consumer fan-out, lease job queue ----
+import threading as _th, collections as _co, time as _time
+
+class SingleFlightCache:
+    """TTL cache; on miss/expiry only ONE caller computes, others wait (single-flight).
+    stale_while_revalidate=True: after expiry serve old value and refresh in background."""
+    def __init__(self, fn, ttl, swr=False):
+        self.fn, self.ttl, self.swr = fn, ttl, swr
+        self.val, self.t, self.calls = None, -1e18, 0
+        self.lock, self.busy = _th.Lock(), None
+    def _compute(self):
+        v = self.fn(); self.calls += 1
+        with self.lock: self.val, self.t, ev, self.busy = v, _time.monotonic(), self.busy, None
+        ev.set()
+    def get(self):
+        with self.lock:
+            fresh = _time.monotonic() - self.t < self.ttl
+            if fresh: return self.val
+            have_old = self.val is not None
+            if self.busy is None:
+                self.busy = _th.Event(); ev = self.busy; mine = True
+            else:
+                ev = self.busy; mine = False
+        if self.swr and have_old:
+            if mine: _th.Thread(target=self._compute, daemon=True).start()
+            return self.val
+        if mine: self._compute()
+        else: ev.wait()
+        return self.val
+
+
+class Broadcaster:
+    """Fan-out with a bounded queue per client. A slow client loses the oldest messages
+    (counted) and gets a 'resync' marker; fast clients never wait for it."""
+    def __init__(self, maxlen=100):
+        self.q, self.drops, self.maxlen = {}, _co.Counter(), maxlen
+    def subscribe(self, cid): self.q[cid] = _co.deque(maxlen=self.maxlen); self.resync = getattr(self, 'resync', set())
+    def publish(self, msg):
+        for cid, q in self.q.items():
+            if len(q) == self.maxlen: self.drops[cid] += 1; self.resync.add(cid)   # deque drops oldest
+            q.append(msg)
+    def drain(self, cid, n=None):
+        q = self.q[cid]; out = []
+        if cid in self.resync: out.append('RESYNC'); self.resync.discard(cid)   # client must reload snapshot
+        while q and (n is None or len(out) < n): out.append(q.popleft())
+        return out
+
+
+LEASE_DDL = """CREATE TABLE job(id INTEGER PRIMARY KEY, payload TEXT, state TEXT DEFAULT 'ready',
+  lease_until REAL DEFAULT 0, worker TEXT, attempts INT DEFAULT 0, done_by TEXT);"""
+
+def lease_job(db, worker, now, lease_s, max_attempts=3):
+    """Atomically claim one job: ready, or running with an expired lease. SQLite >= 3.35 RETURNING.
+    (PostgreSQL: SELECT ... FOR UPDATE SKIP LOCKED.)"""
+    r = db.execute("""UPDATE job SET state='running', lease_until=?, worker=?, attempts=attempts+1
+        WHERE id = (SELECT id FROM job WHERE (state='ready' OR (state='running' AND lease_until < ?))
+                    AND attempts < ? ORDER BY id LIMIT 1)
+        RETURNING id, attempts""", (now + lease_s, worker, now, max_attempts)).fetchone()
+    db.commit(); return r
+
+def heartbeat(db, jid, worker, now, lease_s):
+    n = db.execute("UPDATE job SET lease_until=? WHERE id=? AND worker=? AND state='running'",
+                   (now + lease_s, jid, worker)).rowcount
+    db.commit(); return n == 1          # False -> lease lost, stop work
+
+def complete_job(db, jid, worker):
+    """Fenced completion: only the current lease holder may complete."""
+    n = db.execute("UPDATE job SET state='done', done_by=? WHERE id=? AND worker=? AND state='running'",
+                   (worker, jid, worker)).rowcount
+    db.commit(); return n == 1

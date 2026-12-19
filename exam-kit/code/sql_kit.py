@@ -181,3 +181,40 @@ SELECT p.id, p.level, p.day, MIN(d.depth) AS depth
 FROM down d JOIN product p ON p.id = d.id
 GROUP BY p.id ORDER BY p.level, p.day, p.id;
 """
+
+
+# ---------------------------------------------------------------- drill R43 SQL
+ISLANDS_SQL = """
+-- gaps-and-islands: contiguous runs of the same state from 1 Hz status rows (HV on/off, mode)
+WITH r AS (
+  SELECT t, state,
+         ROW_NUMBER() OVER (ORDER BY t) - ROW_NUMBER() OVER (PARTITION BY state ORDER BY t) AS grp,
+         t - LAG(t) OVER (ORDER BY t) AS dt
+  FROM status),
+g AS (SELECT t, state, grp, SUM(CASE WHEN dt > :max_gap THEN 1 ELSE 0 END) OVER (ORDER BY t) AS gap_id FROM r)
+SELECT state, MIN(t) AS t_start, MAX(t) AS t_end, COUNT(*) AS n FROM g
+GROUP BY state, grp, gap_id ORDER BY t_start;"""
+
+GOOD_EVENTS_NAIVE_SQL = """
+SELECT COUNT(*) FROM ev e
+WHERE EXISTS (SELECT 1 FROM modes m WHERE m.mode = 'OBS' AND e.t >= m.t0 AND e.t < m.t1)
+  AND NOT EXISTS (SELECT 1 FROM badq b WHERE e.t >= b.t0 AND e.t < b.t1);"""
+
+GOOD_EVENTS_RTREE_SQL = """
+SELECT COUNT(*) FROM ev e
+WHERE EXISTS (SELECT 1 FROM modes_rt m WHERE m.t0 <= e.t AND m.t1 > e.t AND m.id IN (SELECT id FROM modes WHERE mode = 'OBS'))
+  AND NOT EXISTS (SELECT 1 FROM badq_rt b WHERE b.t0 <= e.t AND b.t1 > e.t);"""
+# R43.2 finding: SQLite R*Tree stores 32-bit floats -> boundaries at t ~ 6e5 s rounded (off-by-one event) and slower here.
+
+GOOD_EVENTS_FAST_SQL = """
+-- modes are non-overlapping -> as-of lookup (latest t0 <= t) on INDEX modes(t0); bad intervals may overlap but have a
+-- known max duration -> range scan t0 BETWEEN t - :maxdur AND t on INDEX badq(t0)
+SELECT COUNT(*) FROM ev e
+WHERE (SELECT mode FROM modes m WHERE m.t0 <= e.t AND m.t1 > e.t ORDER BY m.t0 DESC LIMIT 1) = 'OBS'
+  AND NOT EXISTS (SELECT 1 FROM badq b WHERE b.t0 BETWEEN e.t - :maxdur AND e.t AND b.t1 > e.t);"""
+
+P95_SQL = """
+-- exact per-day p95 without a percentile function (SQLite): rank within day, pick ceil(0.95 n)-th
+WITH r AS (SELECT day, v, ROW_NUMBER() OVER (PARTITION BY day ORDER BY v) AS k, COUNT(*) OVER (PARTITION BY day) AS n FROM m)
+SELECT day, v AS p95 FROM r WHERE k = CAST(0.95 * n + 0.999999 AS INT) ORDER BY day;"""
+# PostgreSQL: percentile_disc(0.95) WITHIN GROUP (ORDER BY v); DuckDB: quantile_disc(v, 0.95)
