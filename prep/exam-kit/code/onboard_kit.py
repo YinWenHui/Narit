@@ -300,3 +300,61 @@ def kahan_sum_f32(x):
     for v in np.asarray(x, np.float32):
         y = v - c; t = np.float32(s + y); c = np.float32((t - s) - y); s = t
     return s
+
+
+# ---- R77: topo sort with cycle report, 0/1 knapsack downlink, sliding median ----
+def topo_order(deps):
+    """deps: {node: [prerequisites]}. Kahn's algorithm with deterministic order.
+    Raises ValueError naming one actual cycle path if not a DAG."""
+    import heapq
+    nodes = set(deps) | {p for v in deps.values() for p in v}
+    indeg = {n: 0 for n in nodes}; out = {n: [] for n in nodes}
+    for n, ps in deps.items():
+        for p in ps: indeg[n] += 1; out[p].append(n)
+    h = [n for n in nodes if indeg[n] == 0]; heapq.heapify(h); order = []
+    while h:
+        n = heapq.heappop(h); order.append(n)
+        for m in out[n]:
+            indeg[m] -= 1
+            if indeg[m] == 0: heapq.heappush(h, m)
+    if len(order) == len(nodes): return order
+    left = {n for n in nodes if indeg[n] > 0}                   # walk prerequisites inside the leftover set
+    n = min(left); seen = []
+    while n not in seen:
+        seen.append(n); n = next(p for p in deps.get(n, []) if p in left)
+    cyc = seen[seen.index(n):] + [n]
+    raise ValueError('cycle: ' + ' <- '.join(cyc))
+
+
+def knapsack_downlink(items, budget):
+    """items: [(name, bytes, value)]. Exact 0/1 knapsack DP over bytes (scale to KB first if large).
+    Returns (value, chosen names)."""
+    n = len(items); best = [0] * (budget + 1); keep = [[False] * (budget + 1) for _ in range(n)]
+    for i, (_, w, v) in enumerate(items):
+        for b in range(budget, w - 1, -1):
+            if best[b - w] + v > best[b]: best[b] = best[b - w] + v; keep[i][b] = True
+    b = budget; chosen = []
+    for i in range(n - 1, -1, -1):
+        if keep[i][b]: chosen.append(items[i][0]); b -= items[i][1]
+    return best[budget], chosen[::-1]
+
+
+def greedy_downlink(items, budget):
+    used = val = 0; chosen = []
+    for name, w, v in sorted(items, key=lambda x: -x[2] / x[1]):
+        if used + w <= budget: used += w; val += v; chosen.append(name)
+    return val, chosen
+
+
+def sliding_median(x, w):
+    """Running median over a trailing window of w samples, O(w) insert via bisect but tiny constants;
+    out[i] for i >= w-1 (NaN before). Use for despiking/baselines in streams."""
+    import bisect, math
+    win = []; out = []
+    for i, v in enumerate(x):
+        bisect.insort(win, v)
+        if i >= w: win.pop(bisect.bisect_left(win, x[i - w]))
+        if i >= w - 1:
+            m = len(win); out.append(win[m // 2] if m % 2 else 0.5 * (win[m // 2 - 1] + win[m // 2]))
+        else: out.append(math.nan)
+    return out

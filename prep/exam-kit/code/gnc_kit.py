@@ -312,3 +312,49 @@ def along_track_drift(da_m, a_km, t_s, mu=MU_M):
     """Along-track error from semi-major-axis error: ds ≈ -3/2 * n * da * t (grows linearly)."""
     n = np.sqrt(mu / a_km ** 3)
     return 1.5 * n * da_m * t_s
+
+
+# ---- R71: attitude interpolation for events, magnetotail days, star-tracker Moon/Sun outage ----
+def q_continuity(Q):
+    """Flip signs so consecutive quaternions have positive dot (q and -q are the same attitude)."""
+    Q = np.array(Q, float).copy()
+    for i in range(1, len(Q)):
+        if np.dot(Q[i], Q[i - 1]) < 0: Q[i] = -Q[i]
+    return Q
+
+
+def interp_attitude(tq, Q, te, method='slerp', fix_sign=True):
+    """Attitude at event times te from sparse samples (tq, Q). method 'slerp' or 'linear' (component-wise + normalise)."""
+    Q = q_continuity(Q) if fix_sign else np.asarray(Q, float)
+    k = np.clip(np.searchsorted(tq, te) - 1, 0, len(tq) - 2)
+    u = (te - tq[k]) / (tq[k + 1] - tq[k]); out = np.empty((len(te), 4))
+    for j, (kk, uu) in enumerate(zip(k, u)):
+        if method == 'slerp': out[j] = q_slerp(Q[kk], Q[kk + 1], uu)
+        else: out[j] = q_norm((1 - uu) * Q[kk] + uu * Q[kk + 1])
+    return out
+
+
+def magnetotail_days(tail_halfwidth_RE=30.0, moon_dist_RE=60.3, synodic_d=29.53):
+    """Days per lunation the Moon is inside the geomagnetic tail (simple cylinder around anti-sun line). ‹U› width."""
+    half_angle = np.degrees(np.arcsin(min(1.0, tail_halfwidth_RE / moon_dist_RE)))
+    return 2 * half_angle / 360 * synodic_d, half_angle
+
+
+def st_outage_fraction(bore_tilt_deg, alt_km, moon_excl_deg=25.0, sun_excl_deg=35.0, beta_deg=0.0, n=720, R=None, axis='velocity'):
+    """Star tracker in zenith-pointing LVLH frame, boresight tilted from zenith toward +velocity by tilt.
+    Moon centre is at nadir; blocked if angle(bore, nadir) < moon half-angle + moon_excl.
+    Sun direction rotates once per orbit in the orbit frame (beta = out-of-plane angle). Returns fraction of orbit blind."""
+    R = R_M if R is None else R
+    moon_half = np.degrees(np.arcsin(R / (R + alt_km)))
+    t = np.radians(bore_tilt_deg)
+    bore = (np.array([np.sin(t), 0, np.cos(t)]) if axis == 'velocity'                 # x = velocity, z = zenith
+            else np.array([0, -np.sign(beta_deg or 1) * np.sin(t), np.cos(t)]))    # y = orbit normal
+    blind = 0
+    for th in np.linspace(0, 2 * np.pi, n, endpoint=False):
+        b = np.radians(beta_deg)
+        sun = np.array([np.cos(b) * np.sin(th), np.sin(b), np.cos(b) * np.cos(th)])  # sun in LVLH over the orbit
+        ang_moon = np.degrees(np.arccos(np.clip(-bore[2], -1, 1)))
+        ang_sun = np.degrees(np.arccos(np.clip(bore @ sun, -1, 1)))
+        sun_vis = not (sun[2] < -np.cos(np.radians(moon_half)))       # sun behind Moon -> no glare
+        if ang_moon < moon_half + moon_excl_deg or (sun_vis and ang_sun < sun_excl_deg): blind += 1
+    return blind / n, moon_half

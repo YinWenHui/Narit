@@ -200,6 +200,48 @@
       return best;
     }
   }
-  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE, timeTicks, TileCache, calendarTicks, latestWins, symlog, symlogInv, relLum, contrast, bestText, MinMaxPyramid, GridIndex };
+
+  // ---- R75: URL view state, undo/redo with merge, sorted insert for late packets ----
+  const VIEW_V = 1, VIEW_DEFAULT = { v: 1, t0: 0, t1: 3600, ch: ['rate_total'], mode: 'ALL', log: false };
+  const encodeView = (st) => {
+    const p = new URLSearchParams();
+    p.set('v', VIEW_V); p.set('t0', Math.round(st.t0)); p.set('t1', Math.round(st.t1));
+    p.set('ch', st.ch.join('.')); if (st.mode !== 'ALL') p.set('m', st.mode); if (st.log) p.set('log', '1');
+    return '#' + p.toString();
+  };
+  const decodeView = (hash, allowedCh) => {
+    const p = new URLSearchParams(String(hash || '').replace(/^#/, '')); const out = { ...VIEW_DEFAULT }, warn = [];
+    if (p.get('v') && +p.get('v') !== VIEW_V) warn.push('version ' + p.get('v'));
+    const t0 = Number(p.get('t0')), t1 = Number(p.get('t1'));
+    if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0 && p.has('t0')) { out.t0 = t0; out.t1 = t1; } else if (p.has('t0')) warn.push('bad range');
+    if (p.get('ch')) { const c = p.get('ch').split('.').filter(x => allowedCh.includes(x)); if (c.length) out.ch = c; else warn.push('no valid channel'); }
+    if (['ALL', 'OBS', 'CAL', 'SAFE'].includes(p.get('m'))) out.mode = p.get('m');
+    out.log = p.get('log') === '1';
+    return { state: out, warn };
+  };
+
+  class History {   // command pattern; consecutive edits of same target within mergeMs collapse into one undo step
+    constructor(limit = 100, mergeMs = 500) { this.u = []; this.r = []; this.limit = limit; this.mergeMs = mergeMs; }
+    exec(cmd, state, now = Date.now()) {
+      const last = this.u[this.u.length - 1];
+      if (last && last.key === cmd.key && now - last.at < this.mergeMs) { last.after = cmd.after; last.at = now; }
+      else { this.u.push({ ...cmd, at: now }); if (this.u.length > this.limit) this.u.shift(); }
+      this.r = []; state[cmd.key] = cmd.after; return state;
+    }
+    undo(state) { const c = this.u.pop(); if (!c) return state; state[c.key] = c.before; this.r.push(c); return state; }
+    redo(state) { const c = this.r.pop(); if (!c) return state; state[c.key] = c.after; this.u.push(c); return state; }
+  }
+
+  class SortedSeries {   // keeps t ascending; late packet -> binary-search insert, reports dirty index for partial redraw
+    constructor(cap) { this.t = new Float64Array(cap); this.y = new Float32Array(cap); this.n = 0; }
+    insert(t, y) {
+      let lo = 0, hi = this.n;
+      if (this.n === 0 || t >= this.t[this.n - 1]) lo = this.n;        // fast path: in-order append
+      else while (lo < hi) { const m = (lo + hi) >> 1; if (this.t[m] <= t) lo = m + 1; else hi = m; }
+      if (lo < this.n) { this.t.copyWithin(lo + 1, lo, this.n); this.y.copyWithin(lo + 1, lo, this.n); }
+      this.t[lo] = t; this.y[lo] = y; this.n++; return lo;                // dirty from lo
+    }
+  }
+  const api = { poissonCI, adaptiveRate, lttb, AlarmView, lambertBin, fluxMap, visibleRows, toLab, minDeltaE, timeTicks, TileCache, calendarTicks, latestWins, symlog, symlogInv, relLum, contrast, bestText, MinMaxPyramid, GridIndex, encodeView, decodeView, History, SortedSeries };
   if (typeof module !== 'undefined') module.exports = api; else root.feKit = api;
 })(this);

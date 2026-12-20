@@ -72,3 +72,15 @@
 - R66: ai_edge_kit + confident_learning, shift_weights (domain-classifier importance weights + ESS + AUC), gmm_bic_select. Tested by drills/code/r66.py.
 | 67 | code/onboard_kit.py | ADDED P2Quantile, bounded_pipeline (asyncio TaskGroup), kahan_sum_f32 | r67.py asserts |
 - R68: tmkit + lttb, trend_with_covariates (AR1-inflated sigma), pair_break_ewma; stream_kit + minmax_decimate_np (30x faster). Tested by drills/code/r68.py.
+| 69 | code/pulse_kit.py | ADDED enc_vs_tau, baseline_estimates (gated median), fit_peak_bkg (const/lin/quad) | r69.py asserts |
+- R70: pipeline_kit + farm1 (COP-1 FARM), MERGE_STATIONS_SQL (wrap-safe, CTE not correlated subquery), GAPS_SQL, l1_digest. Tested by drills/code/r70.py.
+| 71 | code/gnc_kit.py | ADDED q_continuity, interp_attitude, magnetotail_days, st_outage_fraction (axis) | r71.py asserts |
+- R72: design_kit + fault_tree (cut sets, exact IE), beta_factor, markov_standby (CTMC coverage), GCounter CRDT. Tested by drills/code/r72.py.
+| 73 | code/sql_kit.py | ADDED FTS5 logbook DDL/search, SCHED_DDL + book_mode (autocommit/deferred/immediate) | r73.py asserts |
+- R74: stream_kit + retry_amplification, RetryBudget, HashRing (vnodes), aimd_limit. Tested by drills/code/r74.py.
+| 75 | code/fe_kit.js | ADDED encodeView/decodeView, History (merge), SortedSeries | r75_test.js asserts |
+- R76: ai_edge_kit + bbse_priors, confusion_joint, aci_intervals. Tested by drills/code/r76.py (42 s, nested CV).
+| 77 | code/onboard_kit.py | ADDED topo_order (cycle path), knapsack_downlink/greedy_downlink, sliding_median | r77.py asserts |
+- R78: tmkit + bayesian_blocks_events (no astropy), cusum_arl (MC + Siegmund), lead_lag. Tested by drills/code/r78.py.
+| 79 | code/pulse_kit.py | ADDED corrected_rate (prescale+live), birks_light/fit_birks, dee_mass (PI) | r79.py asserts |
+- R80: pipeline_kit + reassemble_segments, rs_interleave_ok, ROLLUP_DDL + apply_batch (ledger-guarded upsert). Tested by drills/code/r80.py.
