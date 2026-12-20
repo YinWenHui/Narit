@@ -609,3 +609,50 @@ def l1_digest(values, mode='naive'):
         for v in values: s += v
     else: s = math.fsum(values)
     return hashlib.sha256(repr(s).encode()).hexdigest()[:12], s
+
+# --- drill R80 (pipeline cycle 8): segmented packets, interleaved RS burst tolerance, idempotent incremental rollup ---
+def reassemble_segments(packets):
+    """CCSDS Space Packet segmentation: seq flags 1=first, 0=continuation, 2=last, 3=unsegmented.
+    packets: [(apid, seq14, flags, payload bytes)] in arrival order, APIDs may interleave. Per APID: a group is valid only
+    if first..last with consecutive seq counts. Returns (complete [(apid, first_seq, bytes)], discarded [(apid, first_seq, reason)])."""
+    st = {}; done, bad = [], []
+    for apid, seq, fl, pl in packets:
+        cur = st.get(apid)
+        if fl == 3:
+            if cur: bad.append((apid, cur['s0'], 'no LAST before unsegmented')); st.pop(apid)
+            done.append((apid, seq, pl)); continue
+        if fl == 1:
+            if cur: bad.append((apid, cur['s0'], 'new FIRST before LAST'))
+            st[apid] = {'s0': seq, 'last': seq, 'buf': [pl]}; continue
+        if not cur: bad.append((apid, seq, 'orphan continuation/last')); continue
+        if seq != (cur['last'] + 1) % 16384:
+            bad.append((apid, cur['s0'], f'gap {cur["last"]}->{seq}')); st.pop(apid); continue
+        cur['buf'].append(pl); cur['last'] = seq
+        if fl == 2: done.append((apid, cur['s0'], b''.join(cur['buf']))); st.pop(apid)
+    for apid, cur in st.items(): bad.append((apid, cur['s0'], 'open at end of pass'))
+    return done, bad
+
+def rs_interleave_ok(burst_start_bit, burst_bits, I=5, n=255, t=16):
+    """RS(255,223) interleaved depth I: symbol k of the frame belongs to codeword k % I. A bit burst touches a range of
+    symbols; frame decodes iff every codeword has <= t symbol errors. Returns (ok, max symbol errors per codeword)."""
+    s0 = burst_start_bit // 8; s1 = (burst_start_bit + burst_bits - 1) // 8
+    per = [0] * I
+    for s in range(s0, min(s1, n * I - 1) + 1): per[s % I] += 1
+    return max(per) <= t, max(per)
+
+ROLLUP_DDL = """
+CREATE TABLE IF NOT EXISTS rollup_day(day TEXT, apid INT, n INT, sum_e REAL, PRIMARY KEY(day, apid));
+CREATE TABLE IF NOT EXISTS batch_ledger(batch_id TEXT PRIMARY KEY, applied_utc TEXT);
+"""
+def apply_batch(con, batch_id, rows, idempotent=True):
+    """Incremental rollup: rows [(day, apid, e)]. UPSERT n = n + excluded.n is NOT idempotent (replay double-counts);
+    guard by inserting batch_id into a ledger in the SAME transaction. Returns True if applied."""
+    with con:
+        if idempotent:
+            if con.execute('INSERT OR IGNORE INTO batch_ledger VALUES (?, datetime())', (batch_id,)).rowcount == 0: return False
+        agg = {}
+        for d, a, e in rows: k = (d, a); n, s = agg.get(k, (0, 0.0)); agg[k] = (n + 1, s + e)
+        con.executemany("""INSERT INTO rollup_day VALUES (?,?,?,?) ON CONFLICT(day, apid)
+                           DO UPDATE SET n = n + excluded.n, sum_e = sum_e + excluded.sum_e""",
+                        [(d, a, n, s) for (d, a), (n, s) in agg.items()])
+    return True

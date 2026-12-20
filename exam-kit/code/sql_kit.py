@@ -246,3 +246,71 @@ WITH c AS (SELECT CAST(t/86400 AS INT) day, layer, strip, COUNT(*) n FROM hits G
 SELECT day, layer, strip, n FROM c a
 WHERE (SELECT COUNT(*) FROM c b WHERE b.day = a.day AND b.layer = a.layer AND (b.n > a.n OR (b.n = a.n AND b.strip < a.strip))) < :k
 ORDER BY day, layer, n DESC, strip;"""
+
+
+# ---- R63: mergeable log-histogram quantiles, planner stats (ANALYZE), bitmap distinct rollup ----
+import math as _m
+
+def log_bin(x, lo=1e-3, bins_per_decade=50):
+    """Log-spaced bin index (relative bin width ~ 10^(1/50)-1 = 4.7 %)."""
+    return int(_m.floor(bins_per_decade * _m.log10(max(x, lo) / lo)))
+
+def bin_value(k, lo=1e-3, bins_per_decade=50):
+    return lo * 10 ** ((k + 0.5) / bins_per_decade)
+
+HIST_DDL = "CREATE TABLE lat_hist(hour INT, bin INT, n INT, PRIMARY KEY(hour, bin)) WITHOUT ROWID"
+HIST_Q_SQL = """
+WITH h AS (SELECT bin, SUM(n) n FROM lat_hist WHERE hour BETWEEN :h0 AND :h1 GROUP BY bin),
+c AS (SELECT bin, SUM(n) OVER (ORDER BY bin) cum, SUM(n) OVER () tot FROM h)
+SELECT MIN(bin) FROM c WHERE cum >= :q * tot
+"""
+
+def plan(db, sql, params=()):
+    return [r[3] for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params)]
+
+BITMAP_SQL_NOTE = ("SQLite has no bitmap type: store a daily bitset BLOB/INT per layer and OR in Python, "
+                   "or PostgreSQL bit(n) with bit_or() aggregate; COUNT(DISTINCT) per day is not additive.")
+
+def bitset(ids, n_bits):
+    b = 0
+    for i in ids: b |= 1 << int(i)
+    return b.to_bytes((n_bits + 7) // 8, 'little')
+
+def bitset_or_count(blobs):
+    v = 0
+    for b in blobs: v |= int.from_bytes(b, 'little')
+    return bin(v).count('1')
+
+
+# ---- R73: FTS5 logbook search, write-skew on mode schedule, long (EAV) vs wide HK ----
+FTS_DDL = """
+CREATE TABLE logbook(id INTEGER PRIMARY KEY, t TEXT, author TEXT, body TEXT);
+CREATE VIRTUAL TABLE logbook_fts USING fts5(body, content='logbook', content_rowid='id', tokenize='porter');
+CREATE TRIGGER logbook_ai AFTER INSERT ON logbook BEGIN
+  INSERT INTO logbook_fts(rowid, body) VALUES (new.id, new.body); END;
+"""
+FTS_SEARCH_SQL = """SELECT l.id, l.t, bm25(logbook_fts) AS score FROM logbook_fts
+  JOIN logbook l ON l.id = logbook_fts.rowid WHERE logbook_fts MATCH :q ORDER BY score LIMIT :k"""
+
+SCHED_DDL = "CREATE TABLE sched(id INTEGER PRIMARY KEY, mode TEXT, t0 REAL, t1 REAL, who TEXT)"
+OVERLAP_SQL = "SELECT COUNT(*) FROM sched WHERE t0 < :t1 AND :t0 < t1"
+
+def book_mode(path, who, mode, t0, t1, immediate=True, pause=0.05):
+    """Check-then-insert. immediate=True takes the write lock BEFORE the check (BEGIN IMMEDIATE) ->
+    no write skew. PostgreSQL: EXCLUDE USING gist (tstzrange(t0,t1) WITH &&) or SERIALIZABLE."""
+    import time as _t
+    db = sqlite3.connect(path, timeout=5, isolation_level=None)
+    if immediate is not None: db.execute('BEGIN IMMEDIATE' if immediate else 'BEGIN DEFERRED')   # None = autocommit (like READ COMMITTED app code)
+    n = db.execute(OVERLAP_SQL, {'t0': t0, 't1': t1}).fetchone()[0]
+    _t.sleep(pause)                                   # operator think time / app latency
+    if n:
+        if db.in_transaction: db.execute('ROLLBACK')
+        db.close(); return False
+    try:
+        db.execute('INSERT INTO sched(mode,t0,t1,who) VALUES (?,?,?,?)', (mode, t0, t1, who))
+        if db.in_transaction: db.execute('COMMIT')
+        ok = True
+    except sqlite3.OperationalError:                  # deferred: lock upgrade conflict (SQLITE_BUSY)
+        if db.in_transaction: db.execute('ROLLBACK')
+        ok = False
+    db.close(); return ok

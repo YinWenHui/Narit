@@ -228,3 +228,9 @@ R77.3 61-s sliding median with bisect == pandas rolling median, 30/30 single-sam
 R78.1 Bayesian blocks (own O(N^2) DP == astropy 5 blocks) on 1 ev/s TTE: finds 3-min x2 step and 10-s x10 burst; 1-s bins noise 100 %, 60-s bins smear burst
 R78.2 CUSUM k=0.5 design for ARL0 30 d at 1-min: table h=4-5 gives hours; Siegmund solve h=8.9 (MC 29.5 d), 1-sigma delay 18 min vs Shewhart 4-sigma 741 min
 R78.3 heater fault lead-lag of differenced channels: power->temp +1, temp->noise +20 min; direct power->noise gives wrong sign (r 0.06)
+R79.1 SEP electron trigger prescale 1/64 + 4 ms readout dead time (live 0.76): rate = counts·prescale/live → 5144 ± 85 /s (true 5000), naive 61 /s
+R79.2 scintillator Birks quenching: alphas read 37–78 % low; linear fit E/L vs dE/dx → kB 0.0124 (true 0.0126), corrected within 1.9 %
+R79.3 He-3/He-4 by dE-E power-law PI (E_tot^1.75 − E_res^1.75)/dx: 4.7 σ separation, 1 % He-4 leakage; dE/E ratio is energy-dependent
+R80.1 segmented space packets (flags first/cont/last/unseg), 2 APIDs interleaved + 14-bit wrap + lost continuation: 5/6 groups byte-exact, gap group dropped whole, orphans flagged
+R80.2 RS(255,223) interleave depth: worst-case correctable burst (16I-1)*8+1 bits = 121 (I=1), 633 (I=5), 1017 (I=8)
+R80.3 incremental daily rollup UPSERT n=n+excluded.n with at-least-once replays: 7500 vs 6000 double-count; batch ledger in same txn -> exact

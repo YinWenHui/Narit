@@ -279,3 +279,82 @@ def gravity_gradient_torque(r_km, dI_kgm2, theta_deg=45.0, mu=None):
     """Max gravity-gradient torque about one axis: T = 3 mu / (2 r^3) * |Iz - Iy| * sin(2 theta) (SI units)."""
     mu = (MU_M if mu is None else mu) * 1e9; r = r_km * 1e3
     return 1.5 * mu / r ** 3 * dI_kgm2 * np.sin(np.radians(2 * theta_deg))
+
+
+# ---- R61: pointing budget, radiator in lunar IR, along-track error growth ----
+def pointing_budget(items):
+    """items: list of (name, value_deg, kind) kind 'bias' (add linearly) or 'random' (RSS, 1-sigma).
+    Returns dict(bias, random_1s, total_3s = bias + 3*random, worst = sum all*3 for random)."""
+    b = sum(v for _, v, k in items if k == 'bias'); r = np.sqrt(sum(v * v for _, v, k in items if k == 'random'))
+    worst = b + 3 * sum(v for _, v, k in items if k == 'random')
+    return dict(bias=b, random_1s=r, total_3s=b + 3 * r, worst_linear=worst)
+
+
+SIGMA_SB = 5.670e-8
+
+def radiator_temp(Q_W, A_m2, eps=0.85, alpha=0.2, F_moon=0.0, T_moon=390.0, solar=0.0, albedo_flux=0.0):
+    """Equilibrium radiator temperature: eps*sigma*A*T^4 = Q + eps*sigma*A*F_moon*T_moon^4 + alpha*A*(solar+albedo)."""
+    absorbed = eps * SIGMA_SB * A_m2 * F_moon * T_moon ** 4 + alpha * A_m2 * (solar + albedo_flux)
+    return ((Q_W + absorbed) / (eps * SIGMA_SB * A_m2)) ** 0.25
+
+
+def radiator_area(Q_W, T_rad, eps=0.85, alpha=0.2, F_moon=0.0, T_moon=390.0, solar=0.0, albedo_flux=0.0):
+    net = eps * SIGMA_SB * (T_rad ** 4 - F_moon * T_moon ** 4) - alpha * (solar + albedo_flux)
+    return Q_W / net if net > 0 else float('inf')
+
+
+def view_factor_sphere(alt_km, R=R_M):
+    """Flat plate facing nadir to a sphere: F = (R/(R+h))^2. Plate facing zenith: 0."""
+    return (R / (R + alt_km)) ** 2
+
+
+def along_track_drift(da_m, a_km, t_s, mu=MU_M):
+    """Along-track error from semi-major-axis error: ds ≈ -3/2 * n * da * t (grows linearly)."""
+    n = np.sqrt(mu / a_km ** 3)
+    return 1.5 * n * da_m * t_s
+
+
+# ---- R71: attitude interpolation for events, magnetotail days, star-tracker Moon/Sun outage ----
+def q_continuity(Q):
+    """Flip signs so consecutive quaternions have positive dot (q and -q are the same attitude)."""
+    Q = np.array(Q, float).copy()
+    for i in range(1, len(Q)):
+        if np.dot(Q[i], Q[i - 1]) < 0: Q[i] = -Q[i]
+    return Q
+
+
+def interp_attitude(tq, Q, te, method='slerp', fix_sign=True):
+    """Attitude at event times te from sparse samples (tq, Q). method 'slerp' or 'linear' (component-wise + normalise)."""
+    Q = q_continuity(Q) if fix_sign else np.asarray(Q, float)
+    k = np.clip(np.searchsorted(tq, te) - 1, 0, len(tq) - 2)
+    u = (te - tq[k]) / (tq[k + 1] - tq[k]); out = np.empty((len(te), 4))
+    for j, (kk, uu) in enumerate(zip(k, u)):
+        if method == 'slerp': out[j] = q_slerp(Q[kk], Q[kk + 1], uu)
+        else: out[j] = q_norm((1 - uu) * Q[kk] + uu * Q[kk + 1])
+    return out
+
+
+def magnetotail_days(tail_halfwidth_RE=30.0, moon_dist_RE=60.3, synodic_d=29.53):
+    """Days per lunation the Moon is inside the geomagnetic tail (simple cylinder around anti-sun line). ‹U› width."""
+    half_angle = np.degrees(np.arcsin(min(1.0, tail_halfwidth_RE / moon_dist_RE)))
+    return 2 * half_angle / 360 * synodic_d, half_angle
+
+
+def st_outage_fraction(bore_tilt_deg, alt_km, moon_excl_deg=25.0, sun_excl_deg=35.0, beta_deg=0.0, n=720, R=None, axis='velocity'):
+    """Star tracker in zenith-pointing LVLH frame, boresight tilted from zenith toward +velocity by tilt.
+    Moon centre is at nadir; blocked if angle(bore, nadir) < moon half-angle + moon_excl.
+    Sun direction rotates once per orbit in the orbit frame (beta = out-of-plane angle). Returns fraction of orbit blind."""
+    R = R_M if R is None else R
+    moon_half = np.degrees(np.arcsin(R / (R + alt_km)))
+    t = np.radians(bore_tilt_deg)
+    bore = (np.array([np.sin(t), 0, np.cos(t)]) if axis == 'velocity'                 # x = velocity, z = zenith
+            else np.array([0, -np.sign(beta_deg or 1) * np.sin(t), np.cos(t)]))    # y = orbit normal
+    blind = 0
+    for th in np.linspace(0, 2 * np.pi, n, endpoint=False):
+        b = np.radians(beta_deg)
+        sun = np.array([np.cos(b) * np.sin(th), np.sin(b), np.cos(b) * np.cos(th)])  # sun in LVLH over the orbit
+        ang_moon = np.degrees(np.arccos(np.clip(-bore[2], -1, 1)))
+        ang_sun = np.degrees(np.arccos(np.clip(bore @ sun, -1, 1)))
+        sun_vis = not (sun[2] < -np.cos(np.radians(moon_half)))       # sun behind Moon -> no glare
+        if ang_moon < moon_half + moon_excl_deg or (sun_vis and ang_sun < sun_excl_deg): blind += 1
+    return blind / n, moon_half
