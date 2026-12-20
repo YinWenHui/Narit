@@ -1,0 +1,90 @@
+{
+ "M1 limit": {
+  "detected": {
+   "spike": null,
+   "drift": null,
+   "stuck": null,
+   "dip": 0,
+   "sep": null,
+   "correlated": null
+  },
+  "false_alarm_events": 0
+ },
+ "M2 robust z": {
+  "detected": {
+   "spike": 0,
+   "drift": null,
+   "stuck": null,
+   "dip": null,
+   "sep": 0,
+   "correlated": 0
+  },
+  "false_alarm_events": 0
+ },
+ "M3 CUSUM drift": {
+  "detected": {
+   "spike": 0,
+   "drift": 44,
+   "stuck": null,
+   "dip": 0,
+   "sep": null,
+   "correlated": 2
+  },
+  "false_alarm_events": 0
+ },
+ "M4 stuck": {
+  "detected": {
+   "spike": null,
+   "drift": null,
+   "stuck": 0,
+   "dip": null,
+   "sep": null,
+   "correlated": null
+  },
+  "false_alarm_events": 0
+ },
+ "M5 IsolationForest": {
+  "detected": {
+   "spike": null,
+   "drift": 290,
+   "stuck": null,
+   "dip": null,
+   "sep": 7,
+   "correlated": 25
+  },
+  "false_alarm_events": 6
+ },
+ "M6 PCA recon": {
+  "detected": {
+   "spike": 0,
+   "drift": null,
+   "stuck": null,
+   "dip": 0,
+   "sep": 0,
+   "correlated": 0
+  },
+  "false_alarm_events": 0
+ },
+ "M7 LSTM Telemanom": {
+  "detected": {
+   "spike": null,
+   "drift": null,
+   "stuck": null,
+   "dip": 4,
+   "sep": 29,
+   "correlated": 5
+  },
+  "false_alarm_events": 0
+ },
+ "M8 onboard AR int16": {
+  "detected": {
+   "spike": 0,
+   "drift": 501,
+   "stuck": null,
+   "dip": 0,
+   "sep": 0,
+   "correlated": 0
+  },
+  "false_alarm_events": 0
+ }
+}

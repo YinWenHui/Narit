@@ -1,0 +1,13 @@
+numpy
+pandas
+scipy
+matplotlib
+scikit-learn
+fastapi
+uvicorn
+httpx
+pydantic
+pytest
+flask        # optional (B3 Flask variant)
+torch        # optional (B5 LSTM); python ai_anomaly.py --no-lstm without it
+psycopg[binary]  # optional (B2 on PostgreSQL)
