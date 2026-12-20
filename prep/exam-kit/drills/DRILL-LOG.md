@@ -797,3 +797,99 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - MATCH facts used in drills all consistent with papers: 6 modes incl. Flux ‹V›, TMR ‹V›, L1/L2 vs L6/L7 facing ‹V›, 25–100 MeV protons / punch-through above ~100 MeV ‹V›, 4 DSSD layers ‹V›; data policy, CN path, Queqiao-2 path correctly ‹U›.
 - Re-computed ✓: R31.1 Moon half-angle 63.7°, 28 % sky; R41 β* 63.7°, eclipse 45.1 min, ~107 full-sun days/yr; R51.1 Δv 1.03/4.13 m/s, 17–66 kg/yr; CCSDS randomizer x⁸+x⁷+x⁵+x³+1 → ff 48 0e c0 9a 0d 70 bc ‹S›.
 - No new errors found. Rates use ~1 trigger/s (c17 applied).
+
+## Round 69 (stream A, 19 Dec 23:07 UTC) — detector signals + peak fitting, cycle 7 (harder) — solver `code/r69.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 69 | R69.1 | re-optimise shaping time as leakage grows | harder (cycle 7) | ~2 min | 3 | pulse_kit.enc_vs_tau (new) |
+| 69 | R69.2 | baseline estimation at SEP rate | harder | ~2 min (1 test fix) | 3 | pulse_kit.baseline_estimates (new) |
+| 69 | R69.3 | background-model systematic on line position | harder | ~3 min (1 setup change) | 4 | pulse_kit.fit_peak_bkg (new) |
+
+- R69.1: series noise ∝ 1/τ, parallel (leakage shot) noise ∝ I·τ → τ_opt = √(a/b). Leakage ×10 (radiation, ‹U›) → τ_opt 4.0 → 1.27 µs; keeping 4 µs costs 28 % ENC. Make shaping time commandable; cooling reduces leakage. Shorter τ also helps pile-up at SEP rates.
+- R69.2: whole-record average includes pulse tails → +38 ADC at 2000/s (energy scale shifts −). Gated median of pre-trigger window (gap 10 samples) +0.5 ADC. First version ran 1/s for 0.5 s → zero events (NaN) → 20/s.
+- R69.3: fit const/lin/quad background; accept models by χ²/ndf; spread of accepted μ = systematic. Here const is rejected (biased −0.5) and lin/quad agree (syst 0.01 ≪ stat 0.43) — report both terms anyway; at high stats the systematic would dominate.
+
+## R70 (stream B) pipeline (CCSDS, SQL) cycle 7, harder
+- R70.1 COP-1 FARM model: my test expected a late duplicate N(S)=3 at V(R)=9 to be discarded. In the spec it is 6 behind, which is beyond NW=5, so it is LOCKOUT. The test was wrong, not FARM. A stale frame from an old session also locks out; recovery is Unlock + Set V(R) BC frames.
+- R70.2 merge across a 14-bit wrap: unwrap seq with OBT, ROW_NUMBER (crc_ok desc, rs_corr asc, ert), LAG gaps found 15/15. The first SQL used a correlated MIN(obt) per row and took 81 s; a CTE once per APID takes 0.15 s. Naive DISTINCT(apid,seq) loses 3600 packets to aliasing.
+- R70.3 nondeterministic reprocessing: the first test showed NO difference because Python 3.12 sum() is compensated (numpy is pairwise). A plain accumulation loop gives a different hash for 1, 4 and 7 workers; fsum gives identical hashes.
+
+## Round 71 (stream A, 19 Dec 23:21 UTC) — spacecraft basics, cycle 7 (harder) — solver `code/r71.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 71 | R71.1 | attitude at event time from sparse packets | harder (cycle 7) | ~2 min | 3 | gnc_kit.q_continuity/interp_attitude (new) |
+| 71 | R71.2 | magnetotail days per lunation | harder | ~1 min | 2 | gnc_kit.magnetotail_days (new) |
+| 71 | R71.3 | star-tracker mounting vs Moon/Sun outage | harder | ~4 min (1 model fix) | 4 | gnc_kit.st_outage_fraction (axis option) |
+
+- R71.1: telemetry may send q or −q (same attitude); interpolating across a sign flip passes near zero → 30.7° error. Fix: enforce dot(q_i, q_{i−1}) > 0, then slerp (exact for constant-rate slew) or normalised linear (0.0006° at 8° steps).
+- R71.2: tail as cylinder of half-width W at 60.3 R_E → ±asin(W/60.3) around full Moon: 3–7 days per month ‹U›. Flag these periods (plasma-sheet electrons) before comparing quiet-time rates.
+- R71.3: first model asserted Moon blocks at tilt 60° — wrong: boresight only needs > 88.7° from nadir. The real limit is the Sun, which sweeps the orbit plane once per orbit: tilting in-plane (toward velocity) doesn't help (19.3 % at β 0); tilting ≥ 45° toward the orbit normal away from the Sun → 0 % at all β; needs a yaw flip when β changes sign. ‹U› exclusion angles 25°/35°.
+
+## R72 (stream B) architecture cycle 8, harder
+- R72.1 fault tree, rare-event approximation vs exact inclusion-exclusion: the redundant ingest pair looks like 8e-5, but a beta=0.1 common cause makes it 1e-3, the largest cut set, so P(top) roughly doubles. Fix with separate power/room and diverse patch days.
+- R72.2 CTMC with coverage: a redundant pair is 1.8 min/yr at perfect failover, 50 min/yr at c=0.95 with 4 h manual recovery, and 196 min/yr at c=0.8. Downtime is about lam(1-c)T_manual, so testing failover and fast paging matter more than another spare.
+- R72.3 a last-write-wins register drops about half the events after a partition; a G-counter (per-site slots, max merge) is exact. Science data itself goes to a single writer per APID plus replay, not to a CRDT.
+
+## Round 73 (stream A, 19 Dec 23:35 UTC) — database, cycle 8 (harder) — solver `code/r73.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 73 | R73.1 | full-text search of operator logbook | harder (cycle 8) | ~2 min | 3 | sql_kit.FTS_DDL/FTS_SEARCH_SQL (new) |
+| 73 | R73.2 | write skew on mode bookings | harder | ~3 min (1 kit extension) | 4 | sql_kit.SCHED_DDL/book_mode (new) |
+| 73 | R73.3 | long (EAV) vs wide HK table | harder | ~2 min | 3 | — |
+
+- R73.1: FTS5 external-content table + trigger; porter stemming matches ramping/stopped from "ramp AND stop"; bm25 ranking; 10× faster than double LIKE scan and finds what a phrase LIKE misses.
+- R73.2: check overlap then insert = race. Autocommit (typical app code / PostgreSQL READ COMMITTED) → both bookings stored. SQLite single-writer: DEFERRED fails one at lock upgrade (SQLITE_BUSY → app must retry), IMMEDIATE serialises cleanly. PostgreSQL: EXCLUDE USING gist (tstzrange &&) or SERIALIZABLE + retry. First version had no autocommit case so the anomaly never showed → added it.
+- R73.3: per-channel cadences make a wide table mostly NULL (31 % filled) and need ALTER TABLE per new channel; long table with PRIMARY KEY(ch, t) WITHOUT ROWID is faster for one-channel plots. Wide (or pivot view) for fixed-rate packets decoded together. TSDBs store long internally.
+
+## R74 (stream B) back end cycle 8, harder
+- R74.1 retry amplification: 4^3 = 64 DB calls per user request when the DB is dead. Retrying at one layer with a 10 % token budget keeps it about 1x. At a 10 % failure rate, layered retries are harmless (1.1x): storms come from full outages.
+- R74.2 hash ring: mod-N 4->5 moves 80 % of keys (cold-cache stampede); a ring with 200 vnodes moves ~23 % with load max/mean 1.15; 1 vnode gives 2.84 imbalance.
+- R74.3 AIMD concurrency limit: the first assert (p99 < half of fixed) FAILED. The sawtooth +1/tick overshoot plus 1-tick reaction keeps the AIMD p99 at about 1.5 s; p50 drops 1.5 s -> 0.39 s. Halving (x0.5) beats a gentle x0.9. For p99, use gradient/Vegas-style limits or queue-time-based shedding.
+
+## Round 75 (stream A, 19 Dec 23:49 UTC) — front end, cycle 8 (harder) — test `code/r75_test.js` (node)
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 75 | R75.1 | shareable deep link to a dashboard view | harder (cycle 8) | ~2 min | 3 | fe_kit.encodeView/decodeView (new) |
+| 75 | R75.2 | undo/redo for operator edits | harder | ~2 min | 3 | fe_kit.History (new) |
+| 75 | R75.3 | late packets in a live plot | harder | ~2 min | 3 | fe_kit.SortedSeries (new) |
+
+- R75.1: state → URLSearchParams in location.hash (no server round-trip, shareable in handover notes). Version field; validate on decode: whitelist channel names (no HTML injection), t1 > t0, enum mode; fall back to defaults and show warnings.
+- R75.2: each command stores key/before/after; consecutive edits of same key within 500 ms merge (slider drag = 1 undo step, original before kept); new command clears redo; history capped.
+- R75.3: data from the second station arrives up to 5 min late → appending breaks the line plot. Fast path append, else binary search + copyWithin; return dirty index → redraw only from there. 11 ms for 200 k inserts vs re-sorting.
+
+## R76 (stream B) AI cycle 8, harder
+- R76.1 BBSE label shift: the first run failed because a plain logistic classifier never predicts the 3 % electron class, so C has a zero row (cond = inf) and BBSE returns 0.001 vs true 0.20. With class_weight=balanced plus a bigger validation set (3k -> 30k, to get ~900 electrons), BBSE gives 0.206, while classify-and-count gives 0.402. Lesson: the estimator needs a classifier that predicts every class, and a well-conditioned C.
+- R76.2 ACI: static conformal coverage falls to 0.44 after a noise regime change; ACI holds 0.90 by widening 0.34 -> 0.89.
+- R76.3 nested CV: the selection bias was small here (0.734 vs 0.722), while the fold spread was ±0.067. A simple logistic model (0.772) beat the tuned GBDT. The run is slow (42 s, 72-pt grid x 25 fits); shrink the grid in the exam.
+
+## Round 77 (stream A, 20 Dec 00:03 UTC) — coding (Python), cycle 8 (harder) — solver `code/r77.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 77 | R77.1 | job run order + cycle detection | harder (cycle 8) | ~2 min | 3 | onboard_kit.topo_order (new) |
+| 77 | R77.2 | downlink product selection: greedy vs DP | harder | ~3 min (1 example fix) | 3 | onboard_kit.knapsack_downlink/greedy_downlink (new) |
+| 77 | R77.3 | sliding median despike | harder | ~1 min | 2 | onboard_kit.sliding_median (new) |
+
+- R77.1: Kahn's algorithm with a min-heap → reproducible order; if nodes remain, walk prerequisites inside the leftover set to print a real cycle (l1_events ← calib_load ← qa_flags ← l1_events), not just "cycle exists". Python stdlib: graphlib.TopologicalSorter raises CycleError with the cycle too.
+- R77.2: 0/1 knapsack DP over KB, O(n·B): 223 vs greedy-by-ratio 214 (greedy takes small high-ratio items and can't fit the big valuable one). First example had greedy = optimum → designed a counter-example. With many small items greedy is within ~0.5 %; use DP when a few big products dominate.
+- R77.3: bisect.insort + remove keeps a sorted window (O(w) shift, fine for w ~ 60); identical to pandas rolling(61).median(); median ignores single-sample spikes so residual flags all 30.
+
+## R78 (stream B) telemetry plotting + anomaly cycle 8, harder
+- R78.1 Bayesian blocks: own DP (no astropy needed in the exam) agrees with astropy (5 blocks); finds both the step and the burst edges within seconds.
+- R78.2 the first assert FAILED: the textbook h=5 (k=0.5) gives ARL0 of only 938 samples, about 15 h at 1-min sampling. Solving Siegmund for 30 d gives h=8.9; Monte Carlo gives 29.5 d, and the 1-sigma detection delay is 18 min. Autocorrelated HK must be prewhitened first.
+- R78.3 lead-lag ordering recovers power -> temp -> noise along the chain, but the direct power->noise pair has the wrong sign (weak, low-pass). Only trust strong pairs, or use per-channel change-point onsets.
+
+## Round 79 (stream A, 20 Dec 00:17 UTC) — detector signals + peak fitting, cycle 8 (harder) — solver `code/r79.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 79 | R79.1 | prescaled trigger + dead time rate reconstruction | harder (cycle 8) | ~2 min (1 setup fix) | 3 | pulse_kit.corrected_rate (new) |
+| 79 | R79.2 | Birks quenching fit + energy correction | harder | ~2 min | 3 | pulse_kit.birks_light/fit_birks (new) |
+| 79 | R79.3 | isotope (He-3/He-4) separation in dE-E | harder | ~3 min | 4 | pulse_kit.dee_mass (new) |
+
+- R79.1: rate = counts × prescale / live time (from an onboard live-time counter, not computed). Error = √counts × prescale / live → prescale ×64 makes the error 8× larger than unprescaled. First setup had 60 µs dead time (live 99.5 %) despite the "30 %" title → 4 ms readout.
+- R79.2: L = S·E/(1 + kB·dE/dx) → E/L = (1 + kB·dE/dx)/S is linear in dE/dx → one lstsq. kB 0.0124 vs 0.0126 cm/MeV ‹U›. Calibrate scintillator with each species or correct by dE/dx, otherwise alpha/proton energies are underestimated.
+- R79.3: power-law range R ∝ A/Z²·(E/A)^1.75 gives PI = (E_tot^b − E_res^b)/Δx ∝ A^(b−1)Z², nearly energy-independent → 4.7 σ He-3/He-4 separation; plain dE/E ratio depends on energy. ‹U› toy range law.
+
+## R80 (stream B) pipeline (CCSDS, SQL) cycle 8, harder, FINAL round
+- R80.1 segment reassembly per APID with a seq-count wrap: a lost continuation drops the whole group (5/6 complete, byte-exact); the trailing LAST and the stray packet are flagged as orphans. The first test harness had a broken interleave sort; it was fixed (zip per APID).
+- R80.2 interleave burst tolerance matches theory (16I-1)*8+1 bits for I = 1, 5 and 8. Fades longer than about 0.6 ms at 1 Mbps need replay, not FEC.
+- R80.3 an additive UPSERT rollup is not idempotent: 3 replayed batches give n 7500 vs 6000. A ledger row in the same transaction fixes it, with periodic full-recompute reconciliation.

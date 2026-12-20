@@ -198,3 +198,39 @@ R67.3 float32 sequential accumulator stalls at 2^24 (16 777 216 of 3e7); pairwis
 R68.1 8.6 M pts -> 2000-pt plot: stride loses 1-s glitch; min-max (py 944 ms, numpy 30 ms) and LTTB 46 ms keep it
 R68.2 plate temperature slow trend under beta-angle season (240 d partial cycle): naive -0.04 C/yr vs covariate OLS +0.86±0.26 (true +1.46), AR(1)-inflated sigma
 R68.3 thermistor pair divergence 0.5 C/10 d inside limits: EWMA of pair-regression residual alarms +15.8 h (33 mC); 2 sensors can't say which
+R69.1 ENC² = a/τ + bτ + c: leakage ×10 after 2 yr moves τ_opt 4.0 → 1.27 µs; staying at 4 µs gives 1091 vs 850 e⁻ (9.3 vs 7.2 keV FWHM)
+R69.2 baseline at 2000 ev/s: continuous mean biased +38 ADC (pulse tails), gated pre-trigger median +0.5 ADC
+R69.3 weak line on curved bkg (low stats): const bkg rejected (χ²/ndf 2.7, μ −0.5), lin/quad accepted, syst 0.01 ≪ stat 0.43
+R70.1 COP-1 FARM: lost frame -> discard-ahead + retransmit flag, go-back-N accepted; dup behind > NW (=W/2) or stale N(S) -> LOCKOUT, needs Unlock/Set V(R)
+R70.2 two-station merge across 14-bit seq wrap in SQL: unwrap via OBT, ROW_NUMBER best copy, LAG gap report 15/15; naive DISTINCT(apid,seq) aliases
+R70.3 nondeterministic L1 checksum from worker-count-dependent float sum order; math.fsum / integer counts -> bit-identical
+R71.1 attitude at 1 Hz events from 8-s quaternion packets during 1°/s slew: q/−q sign flips → 30.7° error; sign-fixed linear 0.0006°, slerp ~0
+R71.2 Moon inside Earth magnetotail: tail half-width 20/30/40 R_E → 3.2/4.9/6.8 days per lunation around full Moon ‹U›
+R71.3 star tracker in LLO: Moon (63.7° + 25°) never limits; Sun sweeps orbit plane → 19 % blind at β 0 unless tilted ≥ 45° toward anti-Sun orbit normal (flip with β sign)
+R72.1 fault tree "no data >24 h" with minimal cut sets: beta=0.1 common cause on server pair 1.0e-3 vs independent 8.1e-5 (x12), P(top) x1.9
+R72.2 CTMC active/standby with failover coverage: c=0.95 + 4 h manual = 50 min/yr vs c=1 1.8 min/yr; single server 972 min/yr
+R72.3 BKK/PEK partition 6 h at 1 ev/s: LWW register loses 10746/21600, G-counter CRDT exact; ordered data -> single writer per APID
+R73.1 operator logbook 200k entries: FTS5 porter "ramp AND stop" finds "ramping … stopped" in 3 ms (bm25) vs LIKE 32 ms; phrase LIKE misses
+R73.2 write skew booking overlapping CAL mode: autocommit check-then-insert → 2 overlapping rows; DEFERRED → BUSY on upgrade, 1 row; IMMEDIATE → 1 row clean
+R73.3 300 HK channels at mixed cadence: wide table 31 % filled (NULLs), long/EAV with PK(ch,t) one-channel query 0.009 vs 0.12 ms, no DDL per channel
+R74.1 retry storm 3 layers x 3 retries: dead DB gets 64x; single-layer retry + 10 % token retry budget ~1.0x; rules (one layer, jitter, deadline)
+R74.2 consistent hashing 4->5 workers: mod-N moves 80 % keys, ring 200 vnodes ~23 % moved & max/mean 1.15; 1 vnode imbalance 2.84
+R74.3 DB 4x slowdown: fixed limit 100 p50 1.5 s vs AIMD (halve) p50 0.39 s with 73 % fast 503; p99 still 1.46 s (overshoot + 1-tick lag)
+R75.1 shareable view link in URL hash (versioned, 61 chars), round-trip exact; malicious/old link → whitelist channels, defaults + warnings
+R75.2 undo/redo command pattern: 20 slider events merged into 1 step (keeps original before), bounded history, redo cleared on new edit
+R75.3 live plot with 2 % late packets: binary-search insert into typed arrays 11 ms/200k + dirty index vs re-sort ≈ 3.8 s
+R76.1 label shift BBSE (confusion-matrix inversion): plain LR never predicts 3 % electrons -> cond(C)=inf, unrecoverable; balanced LR + 30k val -> 0.206 vs true 0.201 (count 0.402)
+R76.2 adaptive conformal (ACI) after HK noise x3.5: static split coverage 0.44, ACI 0.90 (width 0.34 -> 0.89)
+R76.3 nested CV with 120 SEP events, 30 features, 72-pt grid: inner 0.734, nested 0.722±0.067, fresh 0.747; logistic 0.772
+R77.1 pipeline job DAG: Kahn topo order (deterministic heap), bad edit calib_load←qa_flags reported as exact cycle path
+R77.2 6 MB pass: greedy value/byte 214 vs exact 0/1 knapsack DP 223 (greedy fills with small items); 60 items DP 88 ms, +0.5 %
+R77.3 61-s sliding median with bisect == pandas rolling median, 30/30 single-sample spikes flagged (rolling mean smears them)
+R78.1 Bayesian blocks (own O(N^2) DP == astropy 5 blocks) on 1 ev/s TTE: finds 3-min x2 step and 10-s x10 burst; 1-s bins noise 100 %, 60-s bins smear burst
+R78.2 CUSUM k=0.5 design for ARL0 30 d at 1-min: table h=4-5 gives hours; Siegmund solve h=8.9 (MC 29.5 d), 1-sigma delay 18 min vs Shewhart 4-sigma 741 min
+R78.3 heater fault lead-lag of differenced channels: power->temp +1, temp->noise +20 min; direct power->noise gives wrong sign (r 0.06)
+R79.1 SEP electron trigger prescale 1/64 + 4 ms readout dead time (live 0.76): rate = counts·prescale/live → 5144 ± 85 /s (true 5000), naive 61 /s
+R79.2 scintillator Birks quenching: alphas read 37–78 % low; linear fit E/L vs dE/dx → kB 0.0124 (true 0.0126), corrected within 1.9 %
+R79.3 He-3/He-4 by dE-E power-law PI (E_tot^1.75 − E_res^1.75)/dx: 4.7 σ separation, 1 % He-4 leakage; dE/E ratio is energy-dependent
+R80.1 segmented space packets (flags first/cont/last/unseg), 2 APIDs interleaved + 14-bit wrap + lost continuation: 5/6 groups byte-exact, gap group dropped whole, orphans flagged
+R80.2 RS(255,223) interleave depth: worst-case correctable burst (16I-1)*8+1 bits = 121 (I=1), 633 (I=5), 1017 (I=8)
+R80.3 incremental daily rollup UPSERT n=n+excluded.n with at-least-once replays: 7500 vs 6000 double-count; batch ledger in same txn -> exact

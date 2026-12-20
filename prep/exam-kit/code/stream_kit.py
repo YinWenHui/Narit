@@ -513,3 +513,43 @@ def minmax_decimate_np(t, y, max_points=2000):
     am = np.array([s + y[s:e].argmin() for s, e in zip(edges[:-1], edges[1:])]) if n % nb else edges[:-1] + y.reshape(nb, -1).argmin(1)
     aM = np.array([s + y[s:e].argmax() for s, e in zip(edges[:-1], edges[1:])]) if n % nb else edges[:-1] + y.reshape(nb, -1).argmax(1)
     idx = np.unique(np.r_[am, aM]); return t[idx], y[idx]
+
+# --- drill R74 (back end cycle 8): retry amplification + budget, consistent hashing, adaptive concurrency (AIMD) ---
+def retry_amplification(layers_retries, p_fail):
+    """Worst-case and expected backend calls per user request when each layer retries independently.
+    layers_retries: retries per layer (attempts = r+1). With a dead backend (p_fail=1) calls = prod(r+1)."""
+    from math import prod
+    worst = prod(r + 1 for r in layers_retries)
+    exp = 1.0
+    for r in layers_retries:                     # expected attempts at this layer given each attempt fails w.p. q
+        q = p_fail; exp *= sum(q ** k for k in range(r + 1)); p_fail = q ** (r + 1)
+    return worst, exp
+
+class RetryBudget:
+    """Token-bucket retry budget (gRPC/Finagle style): each success deposits ratio tokens; a retry costs 1 token.
+    Caps retries at ~ratio of traffic, so a dead backend sees ~(1+ratio)x load, not prod(r+1)x."""
+    def __init__(self, ratio=0.1, min_tokens=10): self.ratio, self.tok, self.cap = ratio, float(min_tokens), float(min_tokens) * 10
+    def on_success(self): self.tok = min(self.cap, self.tok + self.ratio)
+    def try_retry(self):
+        if self.tok >= 1: self.tok -= 1; return True
+        return False
+
+class HashRing:
+    """Consistent hashing with virtual nodes (md5). get(key) -> node. Adding a node moves ~1/(n+1) of keys."""
+    def __init__(self, nodes, vnodes=100):
+        import bisect, hashlib
+        self._b, self._h = bisect, (lambda s: int(hashlib.md5(s.encode()).hexdigest()[:16], 16))
+        self.ring = sorted((self._h(f'{n}#{i}'), n) for n in nodes for i in range(vnodes)); self.keys = [k for k, _ in self.ring]
+    def get(self, key):
+        i = self._b.bisect(self.keys, self._h(str(key))) % len(self.ring); return self.ring[i][1]
+
+def aimd_limit(latency_fn, arrivals, limit0=10, lmin=1, lmax=200, target_lat=0.2, inc=1, dec=0.9):
+    """Adaptive concurrency limit (AIMD on latency): each tick, admit up to limit; if observed latency > target -> limit*=dec
+    else limit+=inc. latency_fn(inflight, t) -> latency s. Returns arrays (limit, latency, rejected) per tick."""
+    import numpy as np
+    L = limit0; out = []
+    for t, a in enumerate(arrivals):
+        adm = min(a, int(L)); lat = latency_fn(adm, t); rej = a - adm
+        L = max(lmin, L * dec) if lat > target_lat else min(lmax, L + inc)
+        out.append((L, lat, rej))
+    return np.array(out)

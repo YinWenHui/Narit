@@ -280,3 +280,37 @@ def bitset_or_count(blobs):
     v = 0
     for b in blobs: v |= int.from_bytes(b, 'little')
     return bin(v).count('1')
+
+
+# ---- R73: FTS5 logbook search, write-skew on mode schedule, long (EAV) vs wide HK ----
+FTS_DDL = """
+CREATE TABLE logbook(id INTEGER PRIMARY KEY, t TEXT, author TEXT, body TEXT);
+CREATE VIRTUAL TABLE logbook_fts USING fts5(body, content='logbook', content_rowid='id', tokenize='porter');
+CREATE TRIGGER logbook_ai AFTER INSERT ON logbook BEGIN
+  INSERT INTO logbook_fts(rowid, body) VALUES (new.id, new.body); END;
+"""
+FTS_SEARCH_SQL = """SELECT l.id, l.t, bm25(logbook_fts) AS score FROM logbook_fts
+  JOIN logbook l ON l.id = logbook_fts.rowid WHERE logbook_fts MATCH :q ORDER BY score LIMIT :k"""
+
+SCHED_DDL = "CREATE TABLE sched(id INTEGER PRIMARY KEY, mode TEXT, t0 REAL, t1 REAL, who TEXT)"
+OVERLAP_SQL = "SELECT COUNT(*) FROM sched WHERE t0 < :t1 AND :t0 < t1"
+
+def book_mode(path, who, mode, t0, t1, immediate=True, pause=0.05):
+    """Check-then-insert. immediate=True takes the write lock BEFORE the check (BEGIN IMMEDIATE) ->
+    no write skew. PostgreSQL: EXCLUDE USING gist (tstzrange(t0,t1) WITH &&) or SERIALIZABLE."""
+    import time as _t
+    db = sqlite3.connect(path, timeout=5, isolation_level=None)
+    if immediate is not None: db.execute('BEGIN IMMEDIATE' if immediate else 'BEGIN DEFERRED')   # None = autocommit (like READ COMMITTED app code)
+    n = db.execute(OVERLAP_SQL, {'t0': t0, 't1': t1}).fetchone()[0]
+    _t.sleep(pause)                                   # operator think time / app latency
+    if n:
+        if db.in_transaction: db.execute('ROLLBACK')
+        db.close(); return False
+    try:
+        db.execute('INSERT INTO sched(mode,t0,t1,who) VALUES (?,?,?,?)', (mode, t0, t1, who))
+        if db.in_transaction: db.execute('COMMIT')
+        ok = True
+    except sqlite3.OperationalError:                  # deferred: lock upgrade conflict (SQLITE_BUSY)
+        if db.in_transaction: db.execute('ROLLBACK')
+        ok = False
+    db.close(); return ok

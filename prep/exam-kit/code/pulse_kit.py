@@ -243,3 +243,63 @@ def dead_layer_fit(theta_deg, E_meas, dEdx_keV_um):
     s = 1 / np.cos(np.radians(theta_deg)); A = np.c_[np.ones_like(s), -s]
     (E0, k), *_ = np.linalg.lstsq(A, np.asarray(E_meas, float), rcond=None)
     return E0, k / dEdx_keV_um, k
+
+
+# ---- R69: ENC vs shaping time, baseline under high rate, background-model systematic ----
+def enc_vs_tau(tau_us, a_series, b_parallel, c_flicker=0.0):
+    """ENC^2 = a/tau + b*tau + c (electrons^2). Optimum tau = sqrt(a/b), ENC_min^2 = 2 sqrt(ab) + c.
+    b scales with leakage current (b ∝ I_leak); a with C_det^2 * e_n^2."""
+    tau = np.asarray(tau_us, float)
+    return np.sqrt(a_series / tau + b_parallel * tau + c_flicker)
+
+
+def baseline_estimates(wave, trig_idx, pre=50, gap=10, mode='gated'):
+    """mode 'gated': mean of samples [t-pre-gap, t-gap) before each trigger (pulse-free if rate is low);
+    'continuous': mean over whole record (includes pulse tails -> biased up at high rate)."""
+    if mode == 'continuous':
+        return np.full(len(trig_idx), wave.mean())
+    out = []
+    for t in trig_idx:
+        a, b = max(0, t - pre - gap), max(1, t - gap)
+        out.append(np.median(wave[a:b]))   # median: robust to a pulse tail in the window
+    return np.array(out)
+
+
+def fit_peak_bkg(x, y, bkg='lin', p0=None):
+    """Gaussian + polynomial background (deg 1 or 2), Poisson weights. Returns (mu, sigma_mu, chi2/ndf)."""
+    from scipy.optimize import curve_fit
+    deg = {'lin': 1, 'quad': 2, 'const': 0}[bkg]
+    def f(x, A, mu, s, *c): return A * np.exp(-0.5 * ((x - mu) / s) ** 2) + np.polyval(c[::-1], x - x.mean())
+    c0 = [np.median(y)] + [0.0] * deg
+    p0 = p0 or [y.max() - np.median(y), x[np.argmax(y)], (x[-1] - x[0]) / 20]
+    p, C = curve_fit(f, x, y, p0=p0 + c0, sigma=np.sqrt(np.maximum(y, 1)), absolute_sigma=True, maxfev=20000)
+    r = (y - f(x, *p)) / np.sqrt(np.maximum(y, 1))
+    return p[1], np.sqrt(C[1, 1]), float((r ** 2).sum() / (len(x) - len(p)))
+
+
+# ---- R79: prescale + live-time rate, Birks quenching fit, dE-E mass (isotope) estimate ----
+def corrected_rate(counts, prescale, live_s, real_s=None):
+    """True rate = counts * prescale / live_time. Poisson error on counts only (prescale is deterministic
+    for counter prescalers; random prescaler adds binomial term). Returns (rate, err, livetime_frac)."""
+    r = counts * prescale / live_s
+    err = np.sqrt(max(counts, 1)) * prescale / live_s
+    return r, err, (live_s / real_s if real_s else None)
+
+
+def birks_light(E_MeV, dEdx_MeV_cm, S=1.0, kB=0.0):
+    """Birks: dL/dx = S dE/dx / (1 + kB dE/dx); for constant dE/dx over the track L = S E / (1 + kB dEdx)."""
+    return S * np.asarray(E_MeV) / (1 + kB * np.asarray(dEdx_MeV_cm))
+
+
+def fit_birks(E, dEdx, L):
+    """Fit S and kB (cm/MeV) by least squares on 1/L*E = (1 + kB dEdx)/S (linear in dEdx)."""
+    y = np.asarray(E) / np.asarray(L); A = np.c_[np.ones(len(y)), np.asarray(dEdx)]
+    (a, b), *_ = np.linalg.lstsq(A, y, rcond=None)
+    return 1 / a, b / a
+
+
+def dee_mass(dE, E_res, Z, dx_um, a=1.0, b=1.75):
+    """Range-energy power law R = k (E/A)^b * A / Z^2 -> particle identification
+    PI = (E_tot^b - E_res^b) / dx ∝ A^(b-1) Z^2. Returns PI (compare to calibrated lines)."""
+    Et = np.asarray(dE) + np.asarray(E_res)
+    return (Et ** b - np.asarray(E_res) ** b) / dx_um

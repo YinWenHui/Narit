@@ -1,4 +1,4 @@
-# NARIT written-test EXAM PACK (generated 2026-12-19 23:00Z; source: LLM-Wiki). Status tags: ‹V› verified · ‹S› secondary · ‹U› unverified (never state as fact) · ‹G› general knowledge
+# NARIT written-test EXAM PACK (generated 2026-12-19 23:01Z; source: LLM-Wiki). Status tags: ‹V› verified · ‹S› secondary · ‹U› unverified (never state as fact) · ‹G› general knowledge
 
 <!-- file: wiki/topics/exam-day-workflow.md -->
 # Exam-day workflow: question in → correct answer out fast

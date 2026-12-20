@@ -2,7 +2,7 @@
 Tick each line. Expected result in brackets. 🔶 = guess.
 
 ## 1. Files (5 min)
-- [ ] If the vault copy is older than 19 Dec 23:00 (console/README says router_drills 60/60), get the console from GitHub instead: repo yinwenhui/narit, branch `claude/project-thread-wsu00w`, folder `exam-kit/console/` (~0.5 MB)
+- [ ] If the vault copy is older than 19 Dec 23:00 (console/README says router_drills 138/138), get the console from GitHub instead: repo yinwenhui/narit, branch `claude/project-thread-wsu00w`, folder `exam-kit/console/` (~0.5 MB)
 - [ ] Copy vault `LLM-Wiki/exam-kit/` to a local folder outside OneDrive: `cp -R ~/Library/CloudStorage/OneDrive-Personal/Obsidian/LLM-Wiki/exam-kit ~/narit-exam` [folder has code/ console/ EXAM-PACK.md]
 - [ ] Phone: save `console/cheatsheet.html` to Files (iPhone) or Downloads; open it once in airplane mode [router box works]
 - [ ] Optional: EXAM-PACK.md on a USB stick
@@ -10,7 +10,7 @@ Tick each line. Expected result in brackets. 🔶 = guess.
 ## 2. Python (8 min)
 - [ ] `cd ~/narit-exam/code && python check_env.py` [ALL GOOD; torch optional; if astropy/photutils missing: `pip install astropy photutils`]
 - [ ] `cd ../console && python test_lite.py` [`100 OK, 0 BAD`, ~15 s]
-- [ ] `python router_tests.py && python router_holdout.py && python router_drills.py` [58/58, 20/20, 60/60]
+- [ ] `python router_tests.py && python router_holdout.py && python router_drills.py` [58/58, 20/20, 138/138]
 - [ ] `python router.py "decode packet 0101C0050004616263514A"` [→ PKT]
 - [ ] `python -i lite_boot.py` [prints "full kits loaded" + "drill kits loaded" + "ready."; then `route("decode packet 0101C0050004616263514A")` → PKT]
 
