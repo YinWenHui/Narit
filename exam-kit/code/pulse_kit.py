@@ -275,3 +275,31 @@ def fit_peak_bkg(x, y, bkg='lin', p0=None):
     p, C = curve_fit(f, x, y, p0=p0 + c0, sigma=np.sqrt(np.maximum(y, 1)), absolute_sigma=True, maxfev=20000)
     r = (y - f(x, *p)) / np.sqrt(np.maximum(y, 1))
     return p[1], np.sqrt(C[1, 1]), float((r ** 2).sum() / (len(x) - len(p)))
+
+
+# ---- R79: prescale + live-time rate, Birks quenching fit, dE-E mass (isotope) estimate ----
+def corrected_rate(counts, prescale, live_s, real_s=None):
+    """True rate = counts * prescale / live_time. Poisson error on counts only (prescale is deterministic
+    for counter prescalers; random prescaler adds binomial term). Returns (rate, err, livetime_frac)."""
+    r = counts * prescale / live_s
+    err = np.sqrt(max(counts, 1)) * prescale / live_s
+    return r, err, (live_s / real_s if real_s else None)
+
+
+def birks_light(E_MeV, dEdx_MeV_cm, S=1.0, kB=0.0):
+    """Birks: dL/dx = S dE/dx / (1 + kB dE/dx); for constant dE/dx over the track L = S E / (1 + kB dEdx)."""
+    return S * np.asarray(E_MeV) / (1 + kB * np.asarray(dEdx_MeV_cm))
+
+
+def fit_birks(E, dEdx, L):
+    """Fit S and kB (cm/MeV) by least squares on 1/L*E = (1 + kB dEdx)/S (linear in dEdx)."""
+    y = np.asarray(E) / np.asarray(L); A = np.c_[np.ones(len(y)), np.asarray(dEdx)]
+    (a, b), *_ = np.linalg.lstsq(A, y, rcond=None)
+    return 1 / a, b / a
+
+
+def dee_mass(dE, E_res, Z, dx_um, a=1.0, b=1.75):
+    """Range-energy power law R = k (E/A)^b * A / Z^2 -> particle identification
+    PI = (E_tot^b - E_res^b) / dx ∝ A^(b-1) Z^2. Returns PI (compare to calibrated lines)."""
+    Et = np.asarray(dE) + np.asarray(E_res)
+    return (Et ** b - np.asarray(E_res) ** b) / dx_um

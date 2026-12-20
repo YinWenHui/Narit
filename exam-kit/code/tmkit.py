@@ -1023,3 +1023,44 @@ def pair_break_ewma(a, b, n_train, lam=0.02, k=5.0):
     for i, v in enumerate(r / s): m = lam * v + (1 - lam) * m; z[i] = m
     lim = k * np.sqrt(lam / (2 - lam)); hit = np.nonzero(np.abs(z[n_train:]) > lim)[0]
     return z, (int(hit[0]) + n_train if len(hit) else None)
+
+# --- drill R78 (telemetry cycle 8): Bayesian blocks, CUSUM ARL design, lead-lag root cause ---
+def bayesian_blocks_events(t, p0=0.01):
+    """Scargle 2013 Bayesian blocks for event (TTE) data, O(N^2) DP, no astropy needed. Returns block edges.
+    Fitness per block N(log N - log T); prior ncp = 4 - log(73.53 p0 N^-0.478)."""
+    import numpy as np
+    t = np.sort(np.asarray(t, float)); N = len(t)
+    edges = np.r_[t[0], 0.5 * (t[1:] + t[:-1]), t[-1]]; L = t[-1] - edges
+    ncp = 4 - np.log(73.53 * p0 * N ** -0.478)
+    best = np.zeros(N); last = np.zeros(N, int)
+    for R in range(N):
+        T = L[:R + 1] - L[R + 1]; Nk = np.cumsum(np.ones(R + 1)[::-1])[::-1]
+        fit = Nk * (np.log(Nk) - np.log(T)) - ncp
+        fit[1:] += best[:R]; i = int(np.argmax(fit)); last[R] = i; best[R] = fit[i]
+    cp = []; ind = N
+    while ind > 0: cp.append(ind); ind = last[ind - 1]
+    cp.append(0); return edges[np.array(cp[::-1])]
+
+def cusum_arl(k, h, shift=0.0, n_runs=400, max_n=200000, seed=0):
+    """Monte Carlo average run length of a one-sided Gaussian CUSUM S=max(0,S+x-k) > h, x~N(shift,1).
+    Vectorised over runs. Also Siegmund approx for ARL0 (shift=0)."""
+    import numpy as np
+    rng = np.random.default_rng(seed); S = np.zeros(n_runs); rl = np.full(n_runs, max_n); alive = np.ones(n_runs, bool)
+    for i in range(max_n):
+        S[alive] = np.maximum(0, S[alive] + rng.normal(shift, 1, alive.sum()) - k)
+        hit = alive & (S > h); rl[hit] = i + 1; alive &= ~hit
+        if not alive.any(): break
+    d = k - shift; b = h + 1.166
+    sieg = (np.exp(2 * d * b) - 2 * d * b - 1) / (2 * d * d) if d != 0 else b * b
+    return rl.mean(), sieg
+
+def lead_lag(x, y, max_lag):
+    """Lag (samples) maximising cross-correlation of first differences: >0 means x leads y. Returns (lag, r)."""
+    import numpy as np
+    dx = np.diff(x); dy = np.diff(y); dx = (dx - dx.mean()) / dx.std(); dy = (dy - dy.mean()) / dy.std()
+    best = (0, -2)
+    for L in range(-max_lag, max_lag + 1):
+        a, b = (dx[:len(dx) - L], dy[L:]) if L >= 0 else (dx[-L:], dy[:len(dy) + L])
+        r = float(np.mean(a * b))
+        if r > best[1]: best = (L, r)
+    return best

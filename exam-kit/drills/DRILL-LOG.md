@@ -872,3 +872,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R77.1: Kahn's algorithm with a min-heap → reproducible order; if nodes remain, walk prerequisites inside the leftover set to print a real cycle (l1_events ← calib_load ← qa_flags ← l1_events), not just "cycle exists". Python stdlib: graphlib.TopologicalSorter raises CycleError with the cycle too.
 - R77.2: 0/1 knapsack DP over KB, O(n·B): 223 vs greedy-by-ratio 214 (greedy takes small high-ratio items and can't fit the big valuable one). First example had greedy = optimum → designed a counter-example. With many small items greedy is within ~0.5 %; use DP when a few big products dominate.
 - R77.3: bisect.insort + remove keeps a sorted window (O(w) shift, fine for w ~ 60); identical to pandas rolling(61).median(); median ignores single-sample spikes so residual flags all 30.
+
+## R78 (stream B) telemetry plotting + anomaly cycle 8, harder
+- R78.1 Bayesian blocks: own DP (no astropy needed in the exam) agrees with astropy (5 blocks); finds both the step and the burst edges within seconds.
+- R78.2 the first assert FAILED: the textbook h=5 (k=0.5) gives ARL0 of only 938 samples, about 15 h at 1-min sampling. Solving Siegmund for 30 d gives h=8.9; Monte Carlo gives 29.5 d, and the 1-sigma detection delay is 18 min. Autocorrelated HK must be prewhitened first.
+- R78.3 lead-lag ordering recovers power -> temp -> noise along the chain, but the direct power->noise pair has the wrong sign (weak, low-pass). Only trust strong pairs, or use per-channel change-point onsets.
+
+## Round 79 (stream A, 20 Dec 00:17 UTC) — detector signals + peak fitting, cycle 8 (harder) — solver `code/r79.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 79 | R79.1 | prescaled trigger + dead time rate reconstruction | harder (cycle 8) | ~2 min (1 setup fix) | 3 | pulse_kit.corrected_rate (new) |
+| 79 | R79.2 | Birks quenching fit + energy correction | harder | ~2 min | 3 | pulse_kit.birks_light/fit_birks (new) |
+| 79 | R79.3 | isotope (He-3/He-4) separation in dE-E | harder | ~3 min | 4 | pulse_kit.dee_mass (new) |
+
+- R79.1: rate = counts × prescale / live time (from an onboard live-time counter, not computed). Error = √counts × prescale / live → prescale ×64 makes the error 8× larger than unprescaled. First setup had 60 µs dead time (live 99.5 %) despite the "30 %" title → 4 ms readout.
+- R79.2: L = S·E/(1 + kB·dE/dx) → E/L = (1 + kB·dE/dx)/S is linear in dE/dx → one lstsq. kB 0.0124 vs 0.0126 cm/MeV ‹U›. Calibrate scintillator with each species or correct by dE/dx, otherwise alpha/proton energies are underestimated.
+- R79.3: power-law range R ∝ A/Z²·(E/A)^1.75 gives PI = (E_tot^b − E_res^b)/Δx ∝ A^(b−1)Z², nearly energy-independent → 4.7 σ He-3/He-4 separation; plain dE/E ratio depends on energy. ‹U› toy range law.

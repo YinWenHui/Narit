@@ -81,3 +81,5 @@
 | 75 | code/fe_kit.js | ADDED encodeView/decodeView, History (merge), SortedSeries | r75_test.js asserts |
 - R76: ai_edge_kit + bbse_priors, confusion_joint, aci_intervals. Tested by drills/code/r76.py (42 s, nested CV).
 | 77 | code/onboard_kit.py | ADDED topo_order (cycle path), knapsack_downlink/greedy_downlink, sliding_median | r77.py asserts |
+- R78: tmkit + bayesian_blocks_events (no astropy), cusum_arl (MC + Siegmund), lead_lag. Tested by drills/code/r78.py.
+| 79 | code/pulse_kit.py | ADDED corrected_rate (prescale+live), birks_light/fit_birks, dee_mass (PI) | r79.py asserts |
