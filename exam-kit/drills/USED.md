@@ -222,3 +222,9 @@ R75.3 live plot with 2 % late packets: binary-search insert into typed arrays 11
 R76.1 label shift BBSE (confusion-matrix inversion): plain LR never predicts 3 % electrons -> cond(C)=inf, unrecoverable; balanced LR + 30k val -> 0.206 vs true 0.201 (count 0.402)
 R76.2 adaptive conformal (ACI) after HK noise x3.5: static split coverage 0.44, ACI 0.90 (width 0.34 -> 0.89)
 R76.3 nested CV with 120 SEP events, 30 features, 72-pt grid: inner 0.734, nested 0.722±0.067, fresh 0.747; logistic 0.772
+R77.1 pipeline job DAG: Kahn topo order (deterministic heap), bad edit calib_load←qa_flags reported as exact cycle path
+R77.2 6 MB pass: greedy value/byte 214 vs exact 0/1 knapsack DP 223 (greedy fills with small items); 60 items DP 88 ms, +0.5 %
+R77.3 61-s sliding median with bisect == pandas rolling median, 30/30 single-sample spikes flagged (rolling mean smears them)
+R78.1 Bayesian blocks (own O(N^2) DP == astropy 5 blocks) on 1 ev/s TTE: finds 3-min x2 step and 10-s x10 burst; 1-s bins noise 100 %, 60-s bins smear burst
+R78.2 CUSUM k=0.5 design for ARL0 30 d at 1-min: table h=4-5 gives hours; Siegmund solve h=8.9 (MC 29.5 d), 1-sigma delay 18 min vs Shewhart 4-sigma 741 min
+R78.3 heater fault lead-lag of differenced channels: power->temp +1, temp->noise +20 min; direct power->noise gives wrong sign (r 0.06)

@@ -861,3 +861,19 @@ Rate correction (audit): MATCH quiet cosmic-ray trigger rate ≈ 1 ev/s. R11.2 (
 - R76.1 BBSE label shift: the first run failed because a plain logistic classifier never predicts the 3 % electron class, so C has a zero row (cond = inf) and BBSE returns 0.001 vs true 0.20. With class_weight=balanced plus a bigger validation set (3k -> 30k, to get ~900 electrons), BBSE gives 0.206, while classify-and-count gives 0.402. Lesson: the estimator needs a classifier that predicts every class, and a well-conditioned C.
 - R76.2 ACI: static conformal coverage falls to 0.44 after a noise regime change; ACI holds 0.90 by widening 0.34 -> 0.89.
 - R76.3 nested CV: the selection bias was small here (0.734 vs 0.722), while the fold spread was ±0.067. A simple logistic model (0.772) beat the tuned GBDT. The run is slow (42 s, 72-pt grid x 25 fits); shrink the grid in the exam.
+
+## Round 77 (stream A, 20 Dec 00:03 UTC) — coding (Python), cycle 8 (harder) — solver `code/r77.py`
+| Round | ID | Problem | Difficulty | Time | Steps | Kit |
+|---|---|---|---|---|---|---|
+| 77 | R77.1 | job run order + cycle detection | harder (cycle 8) | ~2 min | 3 | onboard_kit.topo_order (new) |
+| 77 | R77.2 | downlink product selection: greedy vs DP | harder | ~3 min (1 example fix) | 3 | onboard_kit.knapsack_downlink/greedy_downlink (new) |
+| 77 | R77.3 | sliding median despike | harder | ~1 min | 2 | onboard_kit.sliding_median (new) |
+
+- R77.1: Kahn's algorithm with a min-heap → reproducible order; if nodes remain, walk prerequisites inside the leftover set to print a real cycle (l1_events ← calib_load ← qa_flags ← l1_events), not just "cycle exists". Python stdlib: graphlib.TopologicalSorter raises CycleError with the cycle too.
+- R77.2: 0/1 knapsack DP over KB, O(n·B): 223 vs greedy-by-ratio 214 (greedy takes small high-ratio items and can't fit the big valuable one). First example had greedy = optimum → designed a counter-example. With many small items greedy is within ~0.5 %; use DP when a few big products dominate.
+- R77.3: bisect.insort + remove keeps a sorted window (O(w) shift, fine for w ~ 60); identical to pandas rolling(61).median(); median ignores single-sample spikes so residual flags all 30.
+
+## R78 (stream B) telemetry plotting + anomaly cycle 8, harder
+- R78.1 Bayesian blocks: own DP (no astropy needed in the exam) agrees with astropy (5 blocks); finds both the step and the burst edges within seconds.
+- R78.2 the first assert FAILED: the textbook h=5 (k=0.5) gives ARL0 of only 938 samples, about 15 h at 1-min sampling. Solving Siegmund for 30 d gives h=8.9; Monte Carlo gives 29.5 d, and the 1-sigma detection delay is 18 min. Autocorrelated HK must be prewhitened first.
+- R78.3 lead-lag ordering recovers power -> temp -> noise along the chain, but the direct power->noise pair has the wrong sign (weak, low-pass). Only trust strong pairs, or use per-channel change-point onsets.
