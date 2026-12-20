@@ -219,3 +219,9 @@ R74.3 DB 4x slowdown: fixed limit 100 p50 1.5 s vs AIMD (halve) p50 0.39 s with 
 R75.1 shareable view link in URL hash (versioned, 61 chars), round-trip exact; malicious/old link → whitelist channels, defaults + warnings
 R75.2 undo/redo command pattern: 20 slider events merged into 1 step (keeps original before), bounded history, redo cleared on new edit
 R75.3 live plot with 2 % late packets: binary-search insert into typed arrays 11 ms/200k + dirty index vs re-sort ≈ 3.8 s
+R76.1 label shift BBSE (confusion-matrix inversion): plain LR never predicts 3 % electrons -> cond(C)=inf, unrecoverable; balanced LR + 30k val -> 0.206 vs true 0.201 (count 0.402)
+R76.2 adaptive conformal (ACI) after HK noise x3.5: static split coverage 0.44, ACI 0.90 (width 0.34 -> 0.89)
+R76.3 nested CV with 120 SEP events, 30 features, 72-pt grid: inner 0.734, nested 0.722±0.067, fresh 0.747; logistic 0.772
+R77.1 pipeline job DAG: Kahn topo order (deterministic heap), bad edit calib_load←qa_flags reported as exact cycle path
+R77.2 6 MB pass: greedy value/byte 214 vs exact 0/1 knapsack DP 223 (greedy fills with small items); 60 items DP 88 ms, +0.5 %
+R77.3 61-s sliding median with bisect == pandas rolling median, 30/30 single-sample spikes flagged (rolling mean smears them)

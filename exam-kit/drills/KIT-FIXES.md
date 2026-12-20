@@ -79,3 +79,5 @@
 | 73 | code/sql_kit.py | ADDED FTS5 logbook DDL/search, SCHED_DDL + book_mode (autocommit/deferred/immediate) | r73.py asserts |
 - R74: stream_kit + retry_amplification, RetryBudget, HashRing (vnodes), aimd_limit. Tested by drills/code/r74.py.
 | 75 | code/fe_kit.js | ADDED encodeView/decodeView, History (merge), SortedSeries | r75_test.js asserts |
+- R76: ai_edge_kit + bbse_priors, confusion_joint, aci_intervals. Tested by drills/code/r76.py (42 s, nested CV).
+| 77 | code/onboard_kit.py | ADDED topo_order (cycle path), knapsack_downlink/greedy_downlink, sliding_median | r77.py asserts |
